@@ -76,7 +76,7 @@ check_data_dir() {
   if [ -e "$1" ] && [ ! -d "$1" ]; then echo "$1 is not a folder."
   # The folder becomes private to CloudDrive, so never take over one that is used for something else.
   elif [ -d "$1" ] && [ ! -f "$1/clouddrive.db" ] && [ -n "$(ls -A "$1" | grep -vx 'lost+found')" ]; then
-    echo "$1 already contains other files. Choose an empty or new folder, such as ${1%/}/clouddrive."
+    echo "$1 already contains other files. Choose an empty or new folder, such as ${1%/}/clouddrive. To use the files in $1, add it after installing under Administration > External folders."
   fi
 }
 check_username() { [[ $1 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$ ]] || echo "Use 3-32 letters, digits, dots, dashes or underscores, starting with a letter or digit."; }

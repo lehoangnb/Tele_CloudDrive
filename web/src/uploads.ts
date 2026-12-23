@@ -156,6 +156,19 @@ function put(url: string, body: Blob, signal: AbortSignal, onProgress: (n: numbe
   });
 }
 
+/** Asking again after a lost connection joins the work already under way on the server. */
+async function finish(id: string): Promise<Item> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await api<Item>('POST', `/api/uploads/${id}/finish`);
+    } catch (e) {
+      const { status, code } = e as ApiFailure;
+      if (!(status === 0 || (status >= 502 && code === 'server_error')) || tries >= 4) throw e;
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** tries));
+    }
+  }
+}
+
 async function run(task: Task) {
   let id = '';
   const cancelled = () => task.status === 'cancelled';
@@ -200,7 +213,7 @@ async function run(task: Task) {
     if (cancelled()) return;
     task.status = 'finishing';
     emit();
-    const item = await api<Item>('POST', `/api/uploads/${id}/finish`);
+    const item = await finish(id);
     id = '';
     const thumb = await makeThumb(task.file);
     if (thumb) await api('PUT', `/api/files/${item.id}/thumb`, thumb).catch(() => {});

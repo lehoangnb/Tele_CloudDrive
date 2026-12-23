@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { Readable } from 'node:stream';
 import { lookup } from 'mime-types';
 import { ZipFile } from 'yazl';
 import type { Ctx } from './context.ts';
@@ -36,17 +37,35 @@ function parseRange(header: string | undefined, size: number): { start: number; 
   return start > end || start >= size ? 'invalid' : { start, end };
 }
 
-export async function sendBlob(
-  ctx: Ctx,
-  req: FastifyRequest,
-  reply: FastifyReply,
-  blobId: string | null,
-  o: { name: string; mime: string; download: boolean; ranges?: boolean },
-) {
+interface Source {
+  etag: string;
+  size: number;
+  open(start: number, end: number): Promise<Readable>;
+}
+
+interface SendOptions {
+  name: string;
+  mime: string;
+  download: boolean;
+  ranges?: boolean;
+}
+
+export async function sendBlob(ctx: Ctx, req: FastifyRequest, reply: FastifyReply, blobId: string | null, o: SendOptions) {
   const blob = blobId && ctx.storage.blob(blobId);
   if (!blob) throw notFound();
+  return send(req, reply, { etag: `"${blob.id}"`, size: blob.size, open: (start, end) => ctx.storage.open(blob, start, end) }, o);
+}
+
+export async function sendNode(ctx: Ctx, req: FastifyRequest, reply: FastifyReply, node: NodeRow, o: Omit<SendOptions, 'name' | 'mime'>) {
+  const options = { ...o, name: node.name, mime: node.mime };
+  if (!node.mount_id) return sendBlob(ctx, req, reply, node.blob_id, options);
+  const file = await ctx.external.file(node);
+  return send(req, reply, { ...file, etag: `"${node.id}-${file.size}-${file.mtime}"` }, options);
+}
+
+async function send(req: FastifyRequest, reply: FastifyReply, file: Source, o: SendOptions) {
   const type = inlineType(o.mime);
-  const etag = `"${blob.id}"`;
+  const { etag, size } = file;
   reply
     .header('etag', etag)
     .header('cache-control', 'private, no-cache')
@@ -60,15 +79,15 @@ export async function sendBlob(
     if (req.headers['if-none-match'] === etag) return reply.code(304).send();
   }
   const ifRange = req.headers['if-range'];
-  const range = o.ranges === false || (ifRange && ifRange !== etag) ? null : parseRange(req.headers.range, blob.size);
-  if (range === 'invalid') return reply.code(416).header('content-range', `bytes */${blob.size}`).send();
+  const range = o.ranges === false || (ifRange && ifRange !== etag) ? null : parseRange(req.headers.range, size);
+  if (range === 'invalid') return reply.code(416).header('content-range', `bytes */${size}`).send();
 
-  const { start, end } = range ?? { start: 0, end: blob.size - 1 };
-  if (range) reply.code(206).header('content-range', `bytes ${start}-${end}/${blob.size}`);
+  const { start, end } = range ?? { start: 0, end: size - 1 };
+  if (range) reply.code(206).header('content-range', `bytes ${start}-${end}/${size}`);
   reply.header('content-length', end - start + 1);
   if (req.method === 'HEAD') return reply.send();
   try {
-    return await reply.send(await ctx.storage.open(blob, start, end));
+    return await reply.send(await file.open(start, end));
   } catch (e) {
     for (const h of ['content-length', 'content-range', 'content-disposition', 'etag', 'accept-ranges']) reply.removeHeader(h);
     throw toApiError(e);
@@ -89,9 +108,7 @@ export function sendZip(ctx: Ctx, reply: FastifyReply, entries: { path: string; 
     if (node.type === 'folder') zip.addEmptyDirectory(path, { mtime });
     else {
       zip.addReadStreamLazy(path, { mtime, compress: false, size: node.size }, (cb) => {
-        const blob = ctx.storage.blob(node.blob_id!);
-        if (!blob) return cb(new Error('blob is gone'), null as never);
-        ctx.storage.open(blob).then(
+        ctx.external.content(node).then((c) => c.open()).then(
           (s) => {
             // A visitor closing the tab must also stop the file currently being read.
             reply.raw.once('close', () => s.destroy());

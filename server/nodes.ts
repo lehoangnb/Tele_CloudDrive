@@ -1,7 +1,7 @@
 import type { User } from './auth.ts';
 import type { Ctx } from './context.ts';
 import { ApiError, badRequest, conflict, forbidden, notFound } from './errors.ts';
-import { cleanName, foldText, newId, now, splitExt } from './util.ts';
+import { cleanName, foldText, newId, now, safeName, splitExt } from './util.ts';
 
 export type Role = 'viewer' | 'editor' | 'owner';
 const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
@@ -19,6 +19,10 @@ export interface NodeRow {
   updated_at: number;
   trashed_at: number | null;
   trash_root: string | null;
+  /** Set for everything inside a folder on another machine, including that folder itself. */
+  mount_id: string | null;
+  /** Name of the thumbnail file for items without a blob. */
+  thumb: string | null;
 }
 
 interface JoinedRow extends NodeRow {
@@ -31,6 +35,7 @@ interface JoinedRow extends NodeRow {
   starred: number;
   shared: number;
   has_link: number;
+  is_mount: number;
 }
 
 const ANCESTORS = `WITH RECURSIVE up(id, parent_id, depth) AS (
@@ -95,7 +100,7 @@ export class Nodes {
   }
 
   /** Removing or moving an item changes its parent, so non-owners need edit rights there too. */
-  private needDetach(user: User, id: string): NodeRow {
+  needDetach(user: User, id: string): NodeRow {
     const node = this.need(user, id, 'editor');
     if (node.owner_id !== user.id) {
       const parent = node.parent_id && this.row(node.parent_id);
@@ -116,7 +121,8 @@ export class Nodes {
         CASE WHEN b.target IS NOT NULL THEN (SELECT COALESCE(SUM(size),0) FROM blob_chunks WHERE blob_id=b.id) END sent,
         EXISTS(SELECT 1 FROM stars WHERE user_id=?1 AND node_id=n.id) starred,
         EXISTS(SELECT 1 FROM shares WHERE node_id=n.id) shared,
-        EXISTS(SELECT 1 FROM links WHERE node_id=n.id) has_link
+        EXISTS(SELECT 1 FROM links WHERE node_id=n.id) has_link,
+        EXISTS(SELECT 1 FROM mounts WHERE node_id=n.id) is_mount
        FROM nodes n JOIN users u ON u.id=n.owner_id LEFT JOIN blobs b ON b.id=n.blob_id
        WHERE ${where} ${tail}`,
       userId,
@@ -137,11 +143,13 @@ export class Nodes {
       starred: !!r.starred,
       shared: role === 'owner' && !!r.shared,
       hasLink: role === 'owner' && !!r.has_link,
-      storage: r.storage,
+      storage: r.mount_id && r.type === 'file' ? ('external' as const) : r.storage,
+      external: !!r.mount_id,
+      mount: !!r.is_mount,
       target: r.target,
       progress: r.target === 'telegram' && r.size ? (r.sent ?? 0) / r.size : null,
       transferError: r.last_error,
-      thumb: r.has_thumb ? r.blob_id : null,
+      thumb: r.thumb ?? (r.has_thumb ? r.blob_id : null),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       trashedAt: r.trashed_at,
@@ -288,12 +296,15 @@ export class Nodes {
     }
   }
 
-  insert(n: { ownerId: string; parentId: string | null; type: 'folder' | 'file'; name: string; mime?: string; size?: number; blobId?: string }): string {
+  insert(n: {
+    ownerId: string; parentId: string | null; type: 'folder' | 'file'; name: string;
+    mime?: string; size?: number; blobId?: string; mountId?: string | null; updatedAt?: number;
+  }): string {
     const id = newId();
-    const t = now();
+    const t = n.updatedAt ?? now();
     this.ctx.db.run(
-      'INSERT INTO nodes(id,owner_id,parent_id,type,name,search_name,mime,size,blob_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      id, n.ownerId, n.parentId, n.type, n.name, foldText(n.name), n.mime ?? '', n.size ?? 0, n.blobId ?? null, t, t,
+      'INSERT INTO nodes(id,owner_id,parent_id,type,name,search_name,mime,size,blob_id,mount_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      id, n.ownerId, n.parentId, n.type, n.name, foldText(n.name), n.mime ?? '', n.size ?? 0, n.blobId ?? null, n.mountId ?? null, t, t,
     );
     return id;
   }
@@ -355,11 +366,14 @@ export class Nodes {
         if (node.owner_id !== dest.ownerId) throw conflict('cross_owner_move');
         if (node.parent_id === dest.id) continue;
         if (dest.id && this.isInside(dest.id, id)) throw conflict('move_into_self');
-        const name = this.freeName(node.owner_id, dest.id, node.name);
-        this.ctx.db.run('UPDATE nodes SET parent_id=?, name=?, search_name=? WHERE id=?', dest.id, name, foldText(name), id);
+        this.place(id, dest.id, this.freeName(node.owner_id, dest.id, node.name));
         this.log(user, id, 'move');
       }
     });
+  }
+
+  place(id: string, parentId: string | null, name: string) {
+    this.ctx.db.run('UPDATE nodes SET parent_id=?, name=?, search_name=? WHERE id=?', parentId, name, foldText(name), id);
   }
 
   copy(user: User, ids: string[], parentId: string | null) {
@@ -417,51 +431,50 @@ export class Nodes {
     });
   }
 
+  /** Loads an item that can be restored or deleted: one that was trashed itself, not along with its folder. */
+  needTrashed(user: User, id: string): NodeRow {
+    const node = this.need(user, id, 'owner', { trashed: true });
+    if (node.trash_root !== id) throw badRequest();
+    return node;
+  }
+
   restore(user: User, ids: string[]) {
-    const { db } = this.ctx;
-    db.tx(() => {
+    this.ctx.db.tx(() => {
       for (const id of ids) {
-        const node = this.need(user, id, 'owner', { trashed: true });
-        if (node.trash_root !== id) throw badRequest();
+        const node = this.needTrashed(user, id);
         const parent = node.parent_id ? this.row(node.parent_id) : null;
         const parentId = parent && !parent.trashed_at ? parent.id : null;
-        const name = this.freeName(node.owner_id, parentId, node.name);
-        db.run('UPDATE nodes SET parent_id=?, name=?, search_name=? WHERE id=?', parentId, name, foldText(name), id);
-        db.run('UPDATE nodes SET trashed_at=NULL, trash_root=NULL WHERE trash_root=?', id);
-        this.log(user, id, 'restore');
+        this.untrash(user, id, parentId, this.freeName(node.owner_id, parentId, node.name));
       }
     });
   }
 
-  /** Permanently deletes items that are in the user's trash. */
-  destroy(user: User, ids: string[]) {
-    for (const id of ids) {
-      const node = this.need(user, id, 'owner', { trashed: true });
-      if (node.trash_root !== id) throw badRequest();
-    }
-    this.purge(ids);
+  untrash(user: User, id: string, parentId: string | null, name: string) {
+    this.ctx.db.tx(() => {
+      this.place(id, parentId, name);
+      this.ctx.db.run('UPDATE nodes SET trashed_at=NULL, trash_root=NULL WHERE trash_root=?', id);
+      this.log(user, id, 'restore');
+    });
   }
 
-  emptyTrash(userId: string) {
-    this.purge(this.ctx.db.all<{ id: string }>('SELECT id FROM nodes WHERE owner_id=? AND trash_root=id', userId).map((r) => r.id));
+  trashOf(userId: string): NodeRow[] {
+    return this.ctx.db.all<NodeRow>('SELECT * FROM nodes WHERE owner_id=? AND trash_root=id', userId);
   }
 
-  purgeExpired() {
+  expiredTrash(): NodeRow[] {
     const days = this.ctx.settings.int('trash_days');
-    if (!days) return;
-    this.purge(
-      this.ctx.db
-        .all<{ id: string }>('SELECT id FROM nodes WHERE trash_root=id AND trashed_at<?', now() - days * 86400_000)
-        .map((r) => r.id),
-    );
+    if (!days) return [];
+    return this.ctx.db.all<NodeRow>('SELECT * FROM nodes WHERE trash_root=id AND trashed_at<?', now() - days * 86400_000);
   }
 
-  private purge(roots: string[]) {
+  /** Forgets trashed items for good. Files on other machines must have been deleted there first. */
+  purge(roots: string[]) {
     if (!roots.length) return;
     const { db, storage } = this.ctx;
     db.tx(() => {
       const blobs: string[] = [];
       for (const root of roots) {
+        storage.dropThumbs(db.all<{ thumb: string }>('SELECT thumb FROM nodes WHERE trash_root=? AND thumb IS NOT NULL', root).map((r) => r.thumb));
         blobs.push(
           ...db.all<{ b: string }>(
             `SELECT blob_id b FROM nodes WHERE trash_root=?1 AND blob_id IS NOT NULL
@@ -489,6 +502,7 @@ export class Nodes {
          UNION SELECT v.blob_id FROM versions v JOIN nodes n ON n.id=v.node_id WHERE n.owner_id=?1`,
         userId,
       );
+      storage.dropThumbs(db.all<{ thumb: string }>('SELECT thumb FROM nodes WHERE owner_id=? AND thumb IS NOT NULL', userId).map((r) => r.thumb));
       db.run('DELETE FROM nodes WHERE owner_id=?', userId);
       db.run('DELETE FROM users WHERE id=?', userId);
       storage.release(blobs.map((r) => r.b));
@@ -533,12 +547,14 @@ export class Nodes {
   }
 
   private pushVersion(node: NodeRow, blobId: string, size: number) {
+    this.ctx.db.run('UPDATE nodes SET blob_id=?, size=?, updated_at=? WHERE id=?', blobId, size, now(), node.id);
+    this.addVersion(node, node.blob_id!, node.size);
+  }
+
+  /** Files an earlier state of `node` in its history and drops the oldest ones beyond the limit. */
+  addVersion(node: NodeRow, blobId: string, size: number) {
     const { db, storage, settings } = this.ctx;
-    db.run(
-      'INSERT INTO versions(id,node_id,blob_id,size,created_at) VALUES(?,?,?,?,?)',
-      newId(), node.id, node.blob_id, node.size, node.updated_at,
-    );
-    db.run('UPDATE nodes SET blob_id=?, size=?, updated_at=? WHERE id=?', blobId, size, now(), node.id);
+    db.run('INSERT INTO versions(id,node_id,blob_id,size,created_at) VALUES(?,?,?,?,?)', newId(), node.id, blobId, size, node.updated_at);
     const old = db.all<{ id: string; blob_id: string }>(
       'SELECT id, blob_id FROM versions WHERE node_id=? ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?',
       node.id, settings.int('max_versions'),
@@ -617,8 +633,9 @@ export class Nodes {
     const out: { path: string; node: NodeRow }[] = [];
     const seen = new Set<string>();
     const walk = (node: NodeRow, prefix: string) => {
-      let name = node.name;
-      const [base, ext] = splitExt(name);
+      const own = safeName(node.name);
+      let name = own;
+      const [base, ext] = splitExt(own);
       for (let i = 1; seen.has(prefix + name); i++) name = `${base} (${i})${ext}`;
       seen.add(prefix + name);
       if (node.type === 'file') {

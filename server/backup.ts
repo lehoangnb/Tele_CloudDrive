@@ -70,8 +70,10 @@ function inspect(file: string): { takenAt: number } {
     if (one('PRAGMA integrity_check') !== 'ok') throw new Error('damaged');
     if (one("SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger','view')") !== 0) throw new Error('unexpected objects');
     if (!one("SELECT COUNT(*) FROM users WHERE role='admin' AND disabled=0")) throw new Error('no admin');
-    // Blob ids become file names, so they must look exactly like the ones we generate.
-    if (one("SELECT COUNT(*) FROM blobs WHERE length(id)<>16 OR id GLOB '*[^A-Za-z0-9_-]*'")) throw new Error('bad blob id');
+    // Ids become file names, so they must look exactly like the ones we generate.
+    for (const table of ['blobs', 'nodes']) {
+      if (one(`SELECT COUNT(*) FROM ${table} WHERE length(id)<>16 OR id GLOB '*[^A-Za-z0-9_-]*'`)) throw new Error(`bad id in ${table}`);
+    }
     return { takenAt: Number(one("SELECT value FROM settings WHERE key='backup_taken_at'") ?? 0) };
   } catch {
     throw badRequest('backup_invalid');
@@ -105,8 +107,9 @@ export class Backup {
 
   /** Swaps in the database from `file`. The current one is kept in the data folder under backups/. */
   async restore(file: string, password: string): Promise<{ users: number; files: number; missing: number; takenAt: number; previous: string }> {
-    const { db, storage, settings, worker, config } = this.ctx;
+    const { db, external, jobs, storage, settings, worker, config } = this.ctx;
     if (this.busy) throw new ApiError(409, 'backup_busy');
+    jobs.requireIdle();
     this.busy = true;
     const next = storage.tmpPath(`restore-${newId()}`);
     try {
@@ -117,6 +120,7 @@ export class Backup {
         const prepared = new Db(next);
         prepared.run('DELETE FROM sessions');
         prepared.run('DELETE FROM uploads');
+        prepared.run("UPDATE nodes SET thumb=NULL WHERE length(thumb)<>16 OR thumb GLOB '*[^A-Za-z0-9_-]*'");
         prepared.raw.exec('PRAGMA journal_mode=DELETE');
         prepared.close();
       } catch {
@@ -127,9 +131,11 @@ export class Backup {
 
       await worker.stop();
       try {
+        jobs.requireIdle();
         db.run('VACUUM INTO ?', path.join(config.dataDir, previous));
         db.replaceWith(next);
         settings.reload();
+        external.prune(true);
       } finally {
         worker.start();
       }

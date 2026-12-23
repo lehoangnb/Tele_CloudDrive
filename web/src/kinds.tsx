@@ -1,4 +1,4 @@
-import { File, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, Presentation, type LucideIcon } from 'lucide-react';
+import { File, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, FolderSymlink, Presentation, type LucideIcon } from 'lucide-react';
 
 export type Kind = 'folder' | 'image' | 'video' | 'audio' | 'pdf' | 'sheet' | 'slides' | 'doc' | 'code' | 'text' | 'archive' | 'other';
 
@@ -17,7 +17,7 @@ const ICONS: Record<Kind, LucideIcon> = {
   other: File,
 };
 
-type Named = { type: string; name: string; mime: string };
+type Named = { type: string; name: string; mime: string; mount?: boolean };
 
 export function kindOf(i: Named): Kind {
   if (i.type === 'folder') return 'folder';
@@ -47,10 +47,10 @@ export function officeKind(name: string): 'word' | 'sheet' | 'slides' | 'old' | 
 
 export function KindIcon({ item, size = 20 }: { item: Named; size?: number }) {
   const kind = kindOf(item);
-  const Icon = ICONS[kind];
+  const Icon = item.mount ? FolderSymlink : ICONS[kind];
   return (
     <span className="kind" data-kind={kind} aria-hidden="true">
-      <Icon size={size} strokeWidth={1.8} fill={kind === 'folder' ? 'currentColor' : 'none'} />
+      <Icon size={size} strokeWidth={1.8} fill={kind === 'folder' && !item.mount ? 'currentColor' : 'none'} />
     </span>
   );
 }

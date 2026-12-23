@@ -10,6 +10,9 @@ export const setDrag = (ids: string[]) => void (dragging = ids);
 export const dragIds = () => dragging;
 export const isInternalDrag = () => dragging.length > 0;
 
+/** Tells that something takes longer and goes on by itself. */
+export const inBackground = () => toast(t('inBackground'));
+
 // ---- uploads ----
 
 export async function beginUpload(picks: Pick[], parentId: string | null, me: Me) {
@@ -40,6 +43,9 @@ export async function beginUpload(picks: Pick[], parentId: string | null, me: Me
   });
 }
 
+/** Where new content of an existing file goes. Files on other machines always pass through the server. */
+export const storageOf = (item: Partial<Item>) => item.target ?? (item.storage === 'external' ? 'local' : item.storage);
+
 export function uploadVersion(item: Item, me: Me) {
   const input = document.createElement('input');
   input.type = 'file';
@@ -48,7 +54,7 @@ export function uploadVersion(item: Item, me: Me) {
       addUploads([{ file: input.files[0], path: [] }], {
         parentId: item.parentId,
         replaceId: item.id,
-        storage: item.target ?? item.storage ?? me.defaultStorage,
+        storage: storageOf(item) ?? me.defaultStorage,
         conflict: 'replace',
       });
     }
@@ -115,10 +121,10 @@ export const starItems = (items: Item[], starred: boolean) =>
 export const trashItems = (items: Item[]) =>
   attempt(async () => {
     const ids = items.map((i) => i.id);
-    await act('trash', ids);
+    await act('trash', ids, {}, inBackground);
     // Only the owner can bring things back, so only they are offered an undo.
     const undo = items.every((i) => i.role === 'owner')
-      ? { label: t('undo'), run: () => void attempt(async () => (await act('restore', ids), refresh())) }
+      ? { label: t('undo'), run: () => void attempt(async () => (await act('restore', ids, {}, inBackground), refresh())) }
       : undefined;
     toast(t('trashedN', { n: ids.length }), { action: undo });
     await refresh();
@@ -126,7 +132,7 @@ export const trashItems = (items: Item[]) =>
 
 export const moveInto = (ids: string[], parentId: string | null) =>
   attempt(async () => {
-    await act('move', ids, { parentId });
+    await act('move', ids, { parentId }, inBackground);
     toast(t('movedN', { n: ids.length }));
     await refresh();
   });

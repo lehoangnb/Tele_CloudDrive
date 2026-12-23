@@ -16,7 +16,11 @@ export interface Item {
   starred: boolean;
   shared: boolean;
   hasLink: boolean;
-  storage: StorageKind | null;
+  storage: StorageKind | 'external' | null;
+  /** Inside a folder on another machine. */
+  external: boolean;
+  /** The connected folder itself. */
+  mount: boolean;
   target: StorageKind | null;
   progress: number | null;
   transferError: string | null;
@@ -80,12 +84,36 @@ export class ApiFailure extends Error {
 export function errorText(e: unknown): string {
   if (e instanceof ApiFailure) {
     const key = `err_${e.code}`;
-    if (hasKey(key)) return t(key, e.data as Record<string, string>);
+    const why = e.code.startsWith('external_') && e.data.message ? ` (${e.data.message})` : '';
+    if (hasKey(key)) return t(key, e.data as Record<string, string>) + why;
   }
   return t('err_server_error');
 }
 
-export async function api<T = { ok: true }>(method: string, url: string, body?: unknown): Promise<T> {
+/** `onSlow` runs once if the server needs longer than a request may take and carries on in the background. */
+export async function api<T = { ok: true }>(method: string, url: string, body?: unknown, onSlow?: () => void): Promise<T> {
+  const data = await request(method, url, body);
+  if (typeof data.job !== 'string') return data as T;
+  onSlow?.();
+  return finished(data.job) as Promise<T>;
+}
+
+async function finished(job: string): Promise<unknown> {
+  for (let failures = 0; ; ) {
+    try {
+      const data = await request('GET', `/api/jobs/${job}`);
+      if (data.job !== job) return data;
+      failures = 0;
+    } catch (e) {
+      const f = e as ApiFailure;
+      // Without a code of ours the answer came from a proxy, not from the job.
+      if (!(f.status === 0 || (f.status >= 502 && f.code === 'server_error')) || ++failures > 30) throw e;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+}
+
+async function request(method: string, url: string, body?: unknown): Promise<Record<string, unknown>> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -104,7 +132,7 @@ export async function api<T = { ok: true }>(method: string, url: string, body?: 
     if (data.error === 'not_signed_in') void queryClient.invalidateQueries({ queryKey: ['status'] });
     throw new ApiFailure(data.error ?? 'server_error', res.status, data);
   }
-  return data as T;
+  return data;
 }
 
 export const queryClient = new QueryClient({
@@ -139,4 +167,9 @@ export async function downloadItems(items: Item[]) {
   startDownload(`/api/zip/${ticket}`);
 }
 
-export const act = (action: string, ids: string[], extra: object = {}) => api<{ changed?: number }>('POST', `/api/actions/${action}`, { ids, ...extra });
+export const act = (action: string, ids: string[], extra: object = {}, onSlow?: () => void) =>
+  api<{ changed?: number }>('POST', `/api/actions/${action}`, { ids, ...extra }, onSlow).catch((e) => {
+    // On other machines part of the work may be done already, or the folder no longer looks the way it is shown.
+    void refresh();
+    throw e;
+  });

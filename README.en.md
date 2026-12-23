@@ -47,6 +47,26 @@ Open `http://<server-ip>:8080` and sign in. If you did not set an admin account 
 
 Needs HTTPS (or `localhost`). In Chrome, Edge or on Android: account menu → **Install app**. On iPhone or iPad: Safari → Share → **Add to Home Screen**. The app opens without a connection, but files and listings are never stored on the device, so browsing them still needs the server.
 
+## External folders (SSH, Samba)
+
+To use a folder that already holds files, do **not** make it CloudDrive's data folder (`DATA_DIR` must be a folder of its own). Add it under **Administration → External folders** instead:
+
+| The folder is on | Connection | Address |
+|---|---|---|
+| This same server | SSH | `127.0.0.1`; with Docker, the server's IP |
+| A Linux machine or NAS with SSH | SSH | its IP |
+| Windows, a NAS or a Samba server | Samba (SMB 3) | its IP, with the folder written as `share/folder` |
+
+It appears in the drive of the admin who added it and can be shared like any folder. Files stay where they are, unencrypted.
+
+- **Permissions:** everything happens with the rights of the account you enter. Editing or replacing a file keeps its owner and mode; new files belong to that account.
+- **Changes made elsewhere** show up when a folder is opened. Search and folder sizes are also updated every 12 hours.
+- **Trash** is a hidden folder, `.clouddrive-trash`, inside the external folder. Files are really deleted when the trash is emptied or expires.
+- **Earlier versions** and thumbnails are kept on the CloudDrive server. Versions count towards the quota; the external files do not.
+- **Uploads** pass through the server's disk first, so it needs temporary room.
+- **Symlinks:** over SSH, deleting removes only the link. Samba does not reveal links, so permanently deleting a folder that contains them also deletes what is inside the places they point to.
+- Passwords and SSH keys are stored in the database and included in configuration backups. Prefer an account that can only reach the folder in question.
+
 ## Telegram storage
 
 Go to **Administration → Telegram** and follow the three steps. Files upload to the server first, then move to your private channel in the background as encrypted 19 MB pieces. Things to know:
@@ -58,11 +78,11 @@ Go to **Administration → Telegram** and follow the three steps. Files upload t
 
 ## Backup
 
-1. **Settings and database:** download a `.cdbackup` file from **Administration → Backup**, ideally with a password. It holds settings, accounts, the folder tree, links, the Telegram connection and the decryption keys. **Without it, files on Telegram are lost.**
-2. **Files on the server disk:** copy the `blobs` and `thumbs` folders inside the data folder.
+1. **Settings and database:** download a `.cdbackup` file from **Administration → Backup**, ideally with a password. It holds settings, accounts, the folder tree, links, external folders with their passwords, the Telegram connection and the decryption keys. **Without it, files on Telegram are lost.**
+2. **Files on the server disk:** copy the `blobs` and `thumbs` folders inside the data folder. Files in external folders are not in there; back them up where they live.
 
 Restore on the same page; the current database is first saved under `backups/` in the data folder. To move servers: install, copy `blobs` and `thumbs`, create a temporary admin, then restore. For cron, `clouddrive backup-db <file>` writes an unencrypted copy that the web page can also restore.
 
 ## Development
 
-`npm ci`, then `npm run dev:server` and `npm run dev:web`. `npm test` uses a fake Telegram server, so no bot is needed.
+`npm ci`, then `npm run dev:server` and `npm run dev:web`. `npm test` uses fake Telegram and SFTP servers, so neither a bot nor another machine is needed.

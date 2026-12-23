@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { Clock, Download, FilePlus2, FolderPlus, FolderUp, HardDrive, Languages, Link2, LogOut, Menu, Monitor, Moon, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
@@ -29,9 +30,11 @@ export const themeMenu = (now: Theme) => THEMES.map((x) => ({ label: t(x.key), i
 
 /** The folder on screen, if the user can add things to it; otherwise their own root. */
 function useTarget(): { id: string | null; name: string } {
-  const m = /^\/folder\/([\w-]+)/.exec(useLocation().pathname);
-  const list = m && queryClient.getQueryData<Listing>(['nodes', m[1]]);
-  return list && list.role !== 'viewer' ? { id: m[1], name: list.folder!.name } : { id: null, name: t('myDrive') };
+  const id = /^\/folder\/([\w-]+)/.exec(useLocation().pathname)?.[1];
+  // Only watches the listing that the page itself loads.
+  const { data } = useQuery<Listing>({ queryKey: ['nodes', id ?? ''], enabled: false });
+  if (!id || data?.role === 'viewer') return { id: null, name: t('myDrive') };
+  return { id, name: data?.folder?.name ?? '…' };
 }
 
 export function Shell({ me, appName, children }: { me: Me; appName: string; children: ReactNode }) {

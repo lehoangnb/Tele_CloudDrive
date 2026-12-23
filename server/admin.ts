@@ -2,11 +2,12 @@ import type { FastifyInstance } from 'fastify';
 import { checkPassword, hashPassword } from './auth.ts';
 import type { Ctx } from './context.ts';
 import { badRequest, conflict, forbidden, notFound } from './errors.ts';
+import type { RemoteConfig } from './remote.ts';
 import type { TgOptions } from './telegram.ts';
-import { asBody, now, optInt, storageKind, str } from './util.ts';
+import { asBody, cleanName, now, optInt, storageKind, str } from './util.ts';
 
 export function registerAdmin(parent: FastifyInstance, ctx: Ctx) {
-  const { auth, db, nodes, settings, storage, telegram, worker } = ctx;
+  const { auth, db, external, nodes, settings, storage, telegram, worker } = ctx;
 
   parent.register(async (api) => {
     api.addHook('onRequest', async (req) => {
@@ -100,6 +101,44 @@ export function registerAdmin(parent: FastifyInstance, ctx: Ctx) {
       if (req.params.id === req.user.id) throw conflict('own_account');
       if (!auth.user(req.params.id)) throw notFound();
       nodes.deleteUser(req.params.id);
+      external.prune();
+      return { ok: true };
+    });
+
+    // ---- folders on other machines ----
+
+    const mountInput = (body: unknown) => {
+      const b = asBody(body);
+      const kind = b.kind === 'smb' ? 'smb' : 'sftp';
+      const host = str(b, 'host', 255).trim();
+      if (!/^[\w.:-]+$/.test(host)) throw badRequest('external_bad_host');
+      const username = str(b, 'username', 200).trim();
+      if (!username) throw badRequest('external_no_user');
+      let path = str(b, 'path', 1000).trim();
+      if (kind === 'smb') path = path.replace(/\\/g, '/');
+      const parts = path.split('/').filter(Boolean);
+      if (parts.includes('..') || path.includes('\0') || (kind === 'smb' && !parts.length)) throw badRequest('external_bad_path');
+      const config: RemoteConfig = {
+        kind,
+        host,
+        port: optInt(b, 'port', 1, 65535) ?? (kind === 'smb' ? 445 : 22),
+        username,
+        domain: kind === 'smb' ? str(b, 'domain', 200).trim() : '',
+        path: kind === 'smb' ? parts.join('/') : path,
+        hostKey: '',
+      };
+      const secret = { password: str(b, 'password', 1000), privateKey: str(b, 'privateKey', 20_000).trim(), passphrase: str(b, 'passphrase', 1000) };
+      if (secret.privateKey) secret.privateKey += '\n';
+      if (kind === 'smb') secret.privateKey = secret.passphrase = '';
+      const name = cleanName(b.name || parts.at(-1) || host);
+      return [name, config, secret, b.trustKey ? str(b, 'trustKey', 200) : ''] as const;
+    };
+
+    api.get('/api/admin/mounts', async () => external.list());
+    api.post('/api/admin/mounts', async (req) => external.save(req.user, null, ...mountInput(req.body)));
+    api.put<{ Params: { id: string } }>('/api/admin/mounts/:id', async (req) => external.save(req.user, req.params.id, ...mountInput(req.body)));
+    api.delete<{ Params: { id: string } }>('/api/admin/mounts/:id', async (req) => {
+      external.disconnect(req.params.id);
       return { ok: true };
     });
 

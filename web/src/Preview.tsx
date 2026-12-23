@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Download, ExternalLink, Pencil, Save, Share2, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { errorText, refresh, startDownload } from './api';
-import { saveText } from './actions';
+import { saveText, storageOf } from './actions';
 import { bytes } from './format';
 import { t } from './i18n';
 import type { Listed } from './ItemList';
@@ -129,7 +129,7 @@ function TextBody({ item, url, editable, setDirty, onFail }: { item: Listed; url
   const save = async () => {
     setBusy(true);
     try {
-      await saveText(item.name, draft!, { parentId: null, replaceId: item.id, storage: item.target ?? item.storage ?? 'local' });
+      await saveText(item.name, draft!, { parentId: null, replaceId: item.id, storage: storageOf(item) ?? 'local' });
       setText(draft);
       setDraft(null);
       setDirty(false);

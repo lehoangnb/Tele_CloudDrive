@@ -1,6 +1,6 @@
 FROM node:24-alpine AS build
 WORKDIR /src
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 COPY vendor ./vendor
 RUN npm ci --no-audit --no-fund
 COPY . .

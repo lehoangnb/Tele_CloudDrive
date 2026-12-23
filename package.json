@@ -1,6 +1,6 @@
 {
   "name": "clouddrive",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Self-hosted cloud drive with local and Telegram storage",
   "type": "module",
@@ -20,6 +20,8 @@
     "@fastify/static": "^11.0.0",
     "fastify": "^5.12.10",
     "mime-types": "^3.0.2",
+    "smb3-client": "0.2.0",
+    "ssh2": "1.17.0",
     "undici": "^8.14.1",
     "yazl": "^3.3.1"
   },
@@ -31,6 +33,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/ssh2": "^1.15.6",
     "@types/yazl": "^3.3.1",
     "@vitejs/plugin-react": "^6.4.0",
     "docx-preview": "^0.4.1",

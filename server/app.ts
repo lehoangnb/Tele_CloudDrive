@@ -9,7 +9,8 @@ import type { Config } from './config.ts';
 import { createContext, type Ctx } from './context.ts';
 import { ApiError, badRequest, forbidden, notFound } from './errors.ts';
 import { Links } from './links.ts';
-import { mimeOf, sendBlob, sendZip } from './send.ts';
+import type { NodeRow } from './nodes.ts';
+import { mimeOf, sendBlob, sendNode, sendZip } from './send.ts';
 import { asBody, idList, newId, now, storageKind, str } from './util.ts';
 
 declare module 'fastify' {
@@ -46,7 +47,7 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     routerOptions: { maxParamLength: 200 },
   });
   const ctx = createContext(config, app.log);
-  const { auth, nodes, settings, storage, db, uploads } = ctx;
+  const { auth, nodes, settings, storage, db, uploads, external, jobs } = ctx;
   const links = new Links(ctx);
 
   if (config.admin && auth.userCount() === 0) {
@@ -70,7 +71,9 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
 
   app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
     if (err instanceof ApiError) {
-      return reply.code(err.status).type('application/json').send({ error: err.code, ...err.details });
+      // Problems with other machines name hosts and accounts, which only admins should see.
+      const details = err.code.startsWith('external_') && req.user?.role !== 'admin' ? {} : err.details;
+      return reply.code(err.status).type('application/json').send({ error: err.code, ...details });
     }
     const status = err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
     if (status === 500) req.log.error(err);
@@ -130,19 +133,21 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
 
   // ---- public links ----
 
-  const publicItem = (n: { id: string; type: string; name: string; mime: string; size: number; updated_at: number; blob_id: string | null }) => ({
+  const thumbOf = (n: NodeRow) => n.thumb ?? (n.blob_id && storage.blob(n.blob_id)?.has_thumb ? n.blob_id : null);
+  const publicItem = (n: NodeRow) => ({
     id: n.id,
     type: n.type,
     name: n.name,
     mime: n.mime,
     size: n.size,
     updatedAt: n.updated_at,
-    thumb: n.blob_id && storage.blob(n.blob_id)?.has_thumb ? n.blob_id : null,
+    thumb: thumbOf(n),
   });
 
   app.get<P<'token'> & Q<'folder'>>('/api/public/:token', async (req) => {
     const { link, node: root } = links.open(req.params.token);
     if (!links.unlocked(req, link)) return { locked: true };
+    await external.refresh(links.item(req, req.params.token, req.query.folder).node.id);
     const { node } = links.item(req, req.params.token, req.query.folder);
     if (node === root || node.id === root.id) links.countView(link);
     const crumbs: { id: string; name: string }[] = [];
@@ -159,7 +164,7 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
       crumbs,
       items:
         node.type === 'folder'
-          ? db.all<Parameters<typeof publicItem>[0]>('SELECT * FROM nodes WHERE parent_id=? AND trashed_at IS NULL', node.id).map(publicItem)
+          ? db.all<NodeRow>('SELECT * FROM nodes WHERE parent_id=? AND trashed_at IS NULL', node.id).map(publicItem)
           : [],
     };
   });
@@ -185,28 +190,29 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     if (limited && !download) throw forbidden();
     if (download && req.method !== 'HEAD' && (limited || !req.headers.range)) links.countDownload(link);
     // Partial requests would let one visitor use up (or dodge) a download limit.
-    return sendBlob(ctx, req, reply, node.blob_id, { name: node.name, mime: node.mime, download, ranges: !limited });
+    return sendNode(ctx, req, reply, node, { download, ranges: !limited });
   });
 
   app.get<P<'token' | 'id'>>('/api/public/:token/thumb/:id', async (req, reply) => {
     const { node } = links.item(req, req.params.token, req.params.id);
-    return sendThumb(node.blob_id, reply);
+    return sendThumb(node, reply);
   });
 
   app.get<P<'token'> & Q<'folder'>>('/api/public/:token/zip', { exposeHeadRoute: false }, async (req, reply) => {
     const { link, node } = links.item(req, req.params.token, req.query.folder);
+    await external.scan([node.id]);
     links.countDownload(link);
     return sendZip(ctx, reply, nodes.archiveEntries([node.id]), node.name);
   });
 
-  function sendThumb(blobId: string | null, reply: import('fastify').FastifyReply) {
-    const blob = blobId && storage.blob(blobId);
+  function sendThumb(node: NodeRow, reply: import('fastify').FastifyReply) {
+    const id = thumbOf(node);
     // After a restore the thumbnail may exist only in the database.
-    if (!blob || !blob.has_thumb || !existsSync(storage.thumbPath(blob.id))) throw notFound();
+    if (!id || !existsSync(storage.thumbPath(id))) throw notFound();
     return reply
       .header('cache-control', 'private, max-age=31536000, immutable')
       .type('image/webp')
-      .send(createReadStream(storage.thumbPath(blob.id)));
+      .send(createReadStream(storage.thumbPath(id)));
   }
 
   // ---- everything below needs a session ----
@@ -277,7 +283,12 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     });
 
     // browsing
-    api.get<Q<'parent'>>('/api/nodes', async (req) => nodes.list(req.user, req.query.parent || null));
+    api.get<Q<'parent'>>('/api/nodes', async (req) => {
+      const id = req.query.parent || null;
+      if (id) nodes.need(req.user, id);
+      await external.refresh(id);
+      return nodes.list(req.user, id);
+    });
     api.get<P<'view'>>('/api/view/:view', async (req) => nodes.view(req.user, req.params.view));
     api.get<Q<'q' | 'type'>>('/api/search', async (req) => nodes.search(req.user, (req.query.q || '').slice(0, 200), req.query.type || ''));
 
@@ -298,15 +309,19 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     // organising
     api.post('/api/folders', async (req) => {
       const b = asBody(req.body);
-      return { id: nodes.createFolder(req.user, parentOf(b), b.name) };
+      const parent = parentOf(b);
+      return { id: external.touches([], parent) ? await external.createFolder(req.user, parent!, b.name) : nodes.createFolder(req.user, parent, b.name) };
     });
     api.post('/api/folders/ensure', async (req) => {
       const b = asBody(req.body);
       if (!Array.isArray(b.path) || b.path.length > 100) throw badRequest();
-      return { id: nodes.ensurePath(req.user, parentOf(b), b.path) };
+      const parent = parentOf(b);
+      return { id: external.touches([], parent) ? await external.ensurePath(req.user, parent!, b.path) : nodes.ensurePath(req.user, parent, b.path) };
     });
     api.patch<P<'id'>>('/api/nodes/:id', async (req) => {
-      nodes.rename(req.user, req.params.id, asBody(req.body).name, mimeOf);
+      const { name } = asBody(req.body);
+      if (external.touches([req.params.id])) await external.rename(req.user, req.params.id, name);
+      else nodes.rename(req.user, req.params.id, name, mimeOf);
       return { ok: true };
     });
     api.put<P<'id'>>('/api/nodes/:id/star', async (req) => {
@@ -316,42 +331,52 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     api.post<P<'action'>>('/api/actions/:action', async (req) => {
       const b = asBody(req.body);
       const ids = idList(b);
-      switch (req.params.action) {
-        case 'move':
-          nodes.move(req.user, ids, parentOf(b));
-          break;
-        case 'copy':
-          nodes.copy(req.user, ids, parentOf(b));
-          break;
-        case 'trash':
-          nodes.trash(req.user, ids);
-          break;
-        case 'restore':
-          nodes.restore(req.user, ids);
-          break;
-        case 'delete':
-          nodes.destroy(req.user, ids);
-          break;
-        case 'storage': {
-          const to = storageKind(b.storage);
-          if (to === 'local') await storage.requireDisk(0);
-          return { changed: nodes.setStorage(req.user, ids, to) };
-        }
-        default:
-          throw notFound();
+      const { action } = req.params;
+      if (action === 'storage') {
+        const to = storageKind(b.storage);
+        if (to === 'local') await storage.requireDisk(0);
+        return { changed: nodes.setStorage(req.user, ids, to) };
       }
-      return { ok: true };
+      const parentId = parentOf(b);
+      const away = (id: string) => external.touches([id]);
+      const work = async () => {
+        switch (action) {
+          case 'move':
+          case 'copy':
+            if (external.touches(ids, parentId)) await external.transfer(req.user, ids, parentId, action === 'move');
+            else nodes[action](req.user, ids, parentId);
+            break;
+          case 'trash':
+            nodes.trash(req.user, ids.filter((id) => !away(id)));
+            for (const id of ids.filter(away)) await external.trash(req.user, id);
+            break;
+          case 'restore':
+            nodes.restore(req.user, ids.filter((id) => !away(id)));
+            for (const id of ids.filter(away)) await external.restore(req.user, id);
+            break;
+          case 'delete':
+            await external.purge(ids.map((id) => nodes.needTrashed(req.user, id)));
+            break;
+          default:
+            throw notFound();
+        }
+        return { ok: true };
+      };
+      return jobs.run(req.user.id, work);
     });
-    api.delete('/api/trash', async (req) => {
-      nodes.emptyTrash(req.user.id);
-      return { ok: true };
-    });
+    api.delete('/api/trash', async (req) =>
+      jobs.run(req.user.id, async () => {
+        await external.purge(nodes.trashOf(req.user.id));
+        return { ok: true };
+      }),
+    );
+    api.get<P<'id'>>('/api/jobs/:id', async (req) => jobs.wait(req.user.id, req.params.id));
 
     // file content
     api.get<P<'id'> & Q<'dl'>>('/api/files/:id', async (req, reply) => {
       const n = nodes.need(req.user, req.params.id);
       if (n.type !== 'file') throw badRequest();
-      return sendBlob(ctx, req, reply, n.blob_id, { name: n.name, mime: n.mime, download: req.query.dl === '1' });
+      return sendNode(ctx, req, reply, n, { download: req.query.dl === '1' });
     });
     api.get<P<'id' | 'vid'>>('/api/files/:id/versions/:vid', async (req, reply) => {
       const n = nodes.need(req.user, req.params.id);
@@ -359,8 +384,13 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
       return sendBlob(ctx, req, reply, v.blob_id, { name: n.name, mime: n.mime, download: true });
     });
     api.post<P<'id' | 'vid'>>('/api/files/:id/versions/:vid/restore', async (req) => {
-      nodes.restoreVersion(req.user, req.params.id, req.params.vid);
-      return { ok: true };
+      const { id, vid } = req.params;
+      const n = nodes.need(req.user, id, 'editor');
+      return jobs.run(req.user.id, async () => {
+        if (n.mount_id) await external.restoreVersion(req.user, n, vid);
+        else nodes.restoreVersion(req.user, id, vid);
+        return { ok: true };
+      });
     });
     api.delete<P<'id' | 'vid'>>('/api/files/:id/versions/:vid', async (req) => {
       nodes.deleteVersion(req.user, req.params.id, req.params.vid);
@@ -370,12 +400,12 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     api.get<P<'id'>>('/api/files/:id/thumb', async (req, reply) => {
       const row = nodes.row(req.params.id);
       const n = nodes.need(req.user, req.params.id, 'viewer', { trashed: !!row?.trashed_at });
-      return sendThumb(n.blob_id, reply);
+      return sendThumb(n, reply);
     });
     // Thumbnails are drawn by the uploading browser, which keeps the server free of image libraries.
     api.put<P<'id'>>('/api/files/:id/thumb', async (req) => {
       const n = nodes.need(req.user, req.params.id, 'editor');
-      if (!n.blob_id) throw badRequest();
+      if (n.type !== 'file') throw badRequest();
       const parts: Buffer[] = [];
       let size = 0;
       for await (const chunk of req.body as Readable) {
@@ -388,7 +418,8 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
       const jpeg = data[0] === 0xff && data[1] === 0xd8;
       const png = data.toString('latin1', 1, 4) === 'PNG';
       if (!webp && !jpeg && !png) throw badRequest();
-      await storage.saveThumb(n.blob_id, data);
+      if (n.blob_id) await storage.saveThumb(n.blob_id, data);
+      else await external.saveThumb(n.id, data);
       return { ok: true };
     });
 
@@ -404,6 +435,8 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     api.get<P<'ticket'>>('/api/zip/:ticket', { exposeHeadRoute: false }, async (req, reply) => {
       const t = tickets.get(req.params.ticket);
       if (!t || t.userId !== req.user.id || t.until < now()) throw notFound();
+      t.ids.forEach((id) => nodes.need(req.user, id));
+      await external.scan(t.ids);
       const picked = t.ids.map((id) => nodes.need(req.user, id));
       return sendZip(ctx, reply, nodes.archiveEntries(t.ids), picked.length === 1 ? picked[0].name : settings.get('app_name'));
     });
@@ -412,6 +445,7 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     api.post('/api/uploads/check', async (req) => {
       const b = asBody(req.body);
       const parent = nodes.needFolder(req.user, parentOf(b));
+      await external.refresh(parent.id);
       return { existing: idList(b, 'names').filter((n) => nodes.child(parent.ownerId, parent.id, n.normalize('NFC').trim())) };
     });
     api.post('/api/uploads', async (req) => {
@@ -433,7 +467,9 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     api.put<P<'id'> & Q<'offset'>>('/api/uploads/:id', async (req) =>
       uploads.write(req.user, req.params.id, Number(req.query.offset), req.body as Readable, Number(req.headers['content-length'] ?? 0)),
     );
-    api.post<P<'id'>>('/api/uploads/:id/finish', async (req) => nodes.one(req.user, await uploads.finish(req.user, req.params.id)));
+    api.post<P<'id'>>('/api/uploads/:id/finish', async (req) =>
+      jobs.run(req.user.id, async () => nodes.one(req.user, await uploads.finish(req.user, req.params.id)), `upload-${req.params.id}`),
+    );
     api.delete<P<'id'>>('/api/uploads/:id', async (req) => {
       await uploads.cancel(req.user, req.params.id);
       return { ok: true };
@@ -509,10 +545,15 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
 
   // ---- background work ----
 
+  let rounds = 0;
   const housekeeping = async () => {
     db.run('DELETE FROM sessions WHERE expires_at<?', now());
     db.run('DELETE FROM activity WHERE created_at<?', now() - 180 * 86400_000);
-    nodes.purgeExpired();
+    const expired = nodes.expiredTrash();
+    nodes.purge(expired.filter((n) => !n.mount_id).map((n) => n.id));
+    // Other machines may be slow or away, which must not hold up anything here. What fails is tried again next time.
+    external.purge(expired.filter((n) => n.mount_id)).catch((e) => app.log.warn(e, 'could not empty the trash of an external folder'));
+    if (rounds++ % 12 === 0) void external.indexAll();
     await uploads.sweep();
   };
   let timer: NodeJS.Timeout;
@@ -523,6 +564,8 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
   });
   app.addHook('onClose', async () => {
     clearInterval(timer);
+    external.stop();
+    await jobs.stop();
     await ctx.worker.stop();
     db.close();
   });

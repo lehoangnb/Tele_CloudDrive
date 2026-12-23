@@ -6,12 +6,14 @@ import { api, errorText, refresh, type Me, type StorageKind } from './api';
 import { BackupTab } from './BackupTab';
 import { bytes, when } from './format';
 import { t, type Key } from './i18n';
+import { MountsTab } from './MountsTab';
 import { attempt, Button, Check, confirm, Dialog, Field, IconButton, LoadError, openMenu, Segments, toast } from './ui';
 
 const GB = 1024 ** 3;
 const TABS: { id: string; key: Key }[] = [
   { id: '', key: 'overview' },
   { id: 'users', key: 'users' },
+  { id: 'folders', key: 'mounts' },
   { id: 'telegram', key: 'telegram' },
   { id: 'general', key: 'general' },
   { id: 'backup', key: 'backup' },
@@ -23,7 +25,7 @@ export default function Admin({ me }: { me: Me }) {
     <main className="content settings is-wide">
       <h1 className="page-title">{t('admin')}</h1>
       <nav className="tabs">{TABS.map((x) => <NavLink key={x.id} to={x.id ? `/admin/${x.id}` : '/admin'} end>{t(x.key)}</NavLink>)}</nav>
-      {tab === 'users' ? <Users me={me} /> : tab === 'telegram' ? <TelegramTab /> : tab === 'general' ? <General /> : tab === 'backup' ? <BackupTab /> : <Overview />}
+      {tab === 'users' ? <Users me={me} /> : tab === 'folders' ? <MountsTab /> : tab === 'telegram' ? <TelegramTab /> : tab === 'general' ? <General /> : tab === 'backup' ? <BackupTab /> : <Overview />}
     </main>
   );
 }

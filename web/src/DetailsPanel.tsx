@@ -47,6 +47,7 @@ export function DetailsPanel({ item, count, onClose }: { item: Item | null; coun
                 </>
               )
             )}
+            {item.type === 'folder' && item.external && <><dt>{t('storedOn')}</dt><dd>{t('external')}</dd></>}
             <dt>{t('owner')}</dt><dd>{item.ownerName}</dd>
             <dt>{t('modified')}</dt><dd>{whenFull(item.updatedAt)}</dd>
             <dt>{t('created')}</dt><dd>{whenFull(item.createdAt)}</dd>

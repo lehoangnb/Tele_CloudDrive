@@ -1,4 +1,4 @@
-import { createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -40,7 +40,10 @@ export class Uploads {
   }
 
   async start(user: User, o: { parentId: string | null; replaceId: string | null; name: unknown; size: number; storage: 'local' | 'telegram'; conflict: string }) {
-    const { db, nodes, storage, settings } = this.ctx;
+    const { db, external, nodes, storage, settings } = this.ctx;
+    // Files for other machines wait on the server disk until they are complete, and count towards nobody's quota.
+    const away = external.touches(o.replaceId ? [o.replaceId] : [], o.parentId);
+    if (away) o.storage = 'local';
     if (o.storage === 'telegram' && !settings.telegramReady) throw conflict('telegram_disabled');
     let { parentId } = o;
     let ownerId: string;
@@ -50,10 +53,10 @@ export class Uploads {
       if (node.type !== 'file') throw badRequest();
       ({ name, parent_id: parentId, owner_id: ownerId } = node);
     } else {
-      name = cleanName(o.name);
+      name = away ? external.name(o.name) : cleanName(o.name);
       ownerId = nodes.needFolder(user, parentId).ownerId;
     }
-    if (o.storage === 'local') nodes.requireQuota(ownerId, o.size, true);
+    if (o.storage === 'local' && !away) nodes.requireQuota(ownerId, o.size, true);
     await storage.requireDisk(o.size);
     const id = newId();
     await writeFile(this.file(id), '');
@@ -95,7 +98,7 @@ export class Uploads {
   }
 
   async finish(user: User, id: string): Promise<string> {
-    const { db, nodes, storage, worker } = this.ctx;
+    const { db, external, nodes, storage, worker } = this.ctx;
     const u = this.get(user, id);
     if (this.busy.has(id)) throw conflict('upload_busy');
     if (u.received !== u.size) throw new ApiError(409, 'wrong_offset', { received: u.received });
@@ -104,6 +107,17 @@ export class Uploads {
       // Rights may have changed while the upload was running.
       if (u.replace_id) nodes.need(user, u.replace_id, 'editor');
       else nodes.needFolder(user, u.parent_id);
+      if (external.touches(u.replace_id ? [u.replace_id] : [], u.parent_id)) {
+        const open = async () => createReadStream(this.file(id));
+        const nodeId = await external.receive(
+          user,
+          { parentId: u.parent_id, replaceId: u.replace_id, name: u.name, conflict: u.conflict },
+          { size: u.size, mtime: now(), open },
+        );
+        db.run('DELETE FROM uploads WHERE id=?', id);
+        await rm(this.file(id), { force: true }).catch(() => {});
+        return nodeId;
+      }
       const blobId = newId();
       await storage.adopt(this.file(id), blobId);
       try {

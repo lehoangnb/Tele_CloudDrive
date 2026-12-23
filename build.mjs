@@ -13,5 +13,7 @@ await esbuild({
   target: 'node22',
   format: 'cjs',
   define: { 'process.env.APP_VERSION': JSON.stringify(version) },
+  // Optional native speed-ups of the SSH library, which does without them.
+  external: ['*.node', 'cpu-features'],
   logLevel: 'info',
 });

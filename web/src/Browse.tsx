@@ -2,8 +2,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowUpDown, ChevronRight, Clock, Copy, Download, FolderInput, FolderOpen, HardDrive, Info, LayoutGrid, List, LogOut, MoreVertical, PanelRight, Pencil, RotateCcw, Search, Send, Share2, Star, StarOff, Trash2, Upload, Users, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { act, api, ApiFailure, downloadItems, refresh, type Item, type Listing, type Me } from './api';
-import { changeStorage, dragIds, isInternalDrag, moveInto, renameItem, setDrag, starItems, trashItems, uploadVersion } from './actions';
+import { act, api, ApiFailure, downloadItems, errorText, refresh, type Item, type Listing, type Me } from './api';
+import { changeStorage, dragIds, inBackground, isInternalDrag, moveInto, renameItem, setDrag, starItems, trashItems, uploadVersion } from './actions';
 import { DetailsPanel } from './DetailsPanel';
 import { t, type Key } from './i18n';
 import { ItemList, sortItems, type Sort } from './ItemList';
@@ -11,6 +11,9 @@ import { FolderPicker } from './FolderPicker';
 import { Preview } from './Preview';
 import { ShareDialog } from './ShareDialog';
 import { attempt, Button, confirm, Empty, IconButton, LoadError, openMenu, openMenuAt, toast, type MenuEntry } from './ui';
+
+/** Connected folders are managed in the administration pages and stay where they are. */
+const movable = (list: Item[]) => list.every((i) => i.role !== 'viewer' && !i.mount);
 
 function useSaved<T>(key: string, initial: T): [T, (v: T) => void] {
   const [value, set] = useState<T>(() => {
@@ -115,7 +118,7 @@ export function ViewPage({ me }: { me: Me }) {
               icon={Trash2}
               onClick={async () => {
                 if (!(await confirm(t('confirmEmpty'), t('cannotUndo'), t('emptyTrash')))) return;
-                await attempt(async () => (await api('DELETE', '/api/trash'), refresh()));
+                await attempt(async () => (await api('DELETE', '/api/trash', undefined, inBackground), refresh()));
               }}
             >
               {t('emptyTrash')}
@@ -219,13 +222,13 @@ function Explorer(p: ExplorerProps) {
 
   const restore = (list: Item[]) =>
     attempt(async () => {
-      await act('restore', list.map((i) => i.id));
+      await act('restore', list.map((i) => i.id), {}, inBackground);
       toast(t('restoredN', { n: list.length }));
       await refresh();
     });
   const destroy = async (list: Item[]) => {
     if (!(await confirm(t('confirmDelete', { n: list.length }), t('cannotUndo'), t('deleteForever')))) return;
-    await attempt(async () => (await act('delete', list.map((i) => i.id)), refresh()));
+    await attempt(async () => (await act('delete', list.map((i) => i.id), {}, inBackground), refresh()));
   };
 
   function menuFor(list: Item[]): MenuEntry[] {
@@ -245,11 +248,11 @@ function Explorer(p: ExplorerProps) {
     if (one && owned) out.push({ label: t('share'), icon: Share2, run: () => setSharing(one) });
     out.push('line');
     if (one && editable) out.push({ label: t('rename'), icon: Pencil, run: () => renameItem(one) });
-    if (editable) out.push({ label: t('move'), icon: FolderInput, run: () => setPlacing({ items: list, action: 'move' }) });
+    if (movable(list)) out.push({ label: t('move'), icon: FolderInput, run: () => setPlacing({ items: list, action: 'move' }) });
     out.push({ label: t('makeCopy'), icon: Copy, run: () => setPlacing({ items: list, action: 'copy' }) });
     out.push({ label: t(starred ? 'unstar' : 'star'), icon: starred ? StarOff : Star, run: () => void starItems(list, !starred) });
     if (one?.type === 'file' && editable) out.push({ label: t('uploadVersion'), icon: Upload, run: () => uploadVersion(one, me) });
-    if (owned && me.telegram) {
+    if (owned && me.telegram && !list.some((i) => i.external)) {
       const at = (kind: string) => list.every((i) => i.type === 'file' && (i.target ?? i.storage) === kind);
       if (!at('telegram')) out.push({ label: t('moveToTelegram'), icon: Send, run: () => void changeStorage(list, 'telegram') });
       if (!at('local')) out.push({ label: t('moveToLocal'), icon: HardDrive, run: () => void changeStorage(list, 'local') });
@@ -265,7 +268,7 @@ function Explorer(p: ExplorerProps) {
           await refresh();
         }),
       });
-    } else if (editable) {
+    } else if (movable(list)) {
       out.push({ label: t('toTrash'), icon: Trash2, danger: true, run: () => void trashItems(list) });
     }
     if (out.at(-1) === 'line') out.pop();
@@ -293,7 +296,7 @@ function Explorer(p: ExplorerProps) {
     } else if (e.key === 'Escape') setSelected(new Set());
     else if (e.key === 'Delete' && picked.length) {
       if (trash) void destroy(picked);
-      else if (loc.pathname !== '/view/shared' && picked.every((i) => i.role !== 'viewer')) void trashItems(picked);
+      else if (loc.pathname !== '/view/shared' && movable(picked)) void trashItems(picked);
     } else if (e.key === 'F2' && picked.length === 1 && !trash && picked[0].role !== 'viewer') renameItem(picked[0]);
     else if (/^Arrow/.test(e.key)) {
       const all = [...document.querySelectorAll<HTMLElement>('.item')];
@@ -352,7 +355,7 @@ function Explorer(p: ExplorerProps) {
                 <>
                   <IconButton icon={Download} label={t('download')} onClick={() => void attempt(() => downloadItems(picked))} />
                   {picked.length === 1 && picked[0].role === 'owner' && <IconButton icon={Share2} label={t('share')} onClick={() => setSharing(picked[0])} />}
-                  {loc.pathname !== '/view/shared' && picked.every((i) => i.role !== 'viewer') && (
+                  {loc.pathname !== '/view/shared' && movable(picked) && (
                     <>
                       <IconButton icon={FolderInput} label={t('move')} onClick={() => setPlacing({ items: picked, action: 'move' })} />
                       <IconButton icon={Trash2} label={t('toTrash')} onClick={() => void trashItems(picked)} />
@@ -417,10 +420,22 @@ function Explorer(p: ExplorerProps) {
           start={placing.items[0].role === 'owner' || placing.action === 'move' ? placing.items[0].parentId : null}
           onClose={() => setPlacing(null)}
           onPick={async (parentId) => {
-            await act(placing.action, placing.items.map((i) => i.id), { parentId });
-            toast(t(placing.action === 'move' ? 'movedN' : 'copiedN', { n: placing.items.length }));
-            setPlacing(null);
-            setSelected(new Set());
+            const { action, items: list } = placing;
+            let closed = false;
+            const close = () => {
+              if (closed) return;
+              closed = true;
+              setPlacing(null);
+              setSelected(new Set());
+            };
+            try {
+              await act(action, list.map((i) => i.id), { parentId }, () => (close(), inBackground()));
+            } catch (e) {
+              if (!closed) throw e;
+              return toast(errorText(e), { error: true });
+            }
+            toast(t(action === 'move' ? 'movedN' : 'copiedN', { n: list.length }));
+            close();
             await refresh();
           }}
         />

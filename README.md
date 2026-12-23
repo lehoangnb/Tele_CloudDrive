@@ -9,6 +9,7 @@ Kho tệp cá nhân kiểu Google Drive / Dropbox, chạy trên máy chủ Linux
 - **Xem trước** ảnh, video, nhạc, PDF, văn bản, Word, Excel, PowerPoint; sửa tệp văn bản ngay trên web. Tệp Office được hiển thị ngay trong trình duyệt, không gửi đi đâu. Định dạng cũ `.doc` và `.ppt` chưa xem trước được.
 - **Chia sẻ** với người dùng khác (xem / chỉnh sửa) hoặc bằng link công khai có mật khẩu, ngày hết hạn, giới hạn lượt tải.
 - **Telegram làm nơi lưu trữ**: chọn cho từng tệp, thư mục hoặc mặc định; chuyển qua lại với máy chủ bất cứ lúc nào.
+- **Thư mục ngoài**: dùng thư mục có sẵn trên máy khác hoặc ngay trên máy chủ qua SSH hay Samba; tệp giữ nguyên chỗ, không mã hoá, không đổi quyền.
 - **Quản trị**: người dùng, dung lượng từng người, hàng đợi chuyển tệp, cài đặt chung, sao lưu và khôi phục.
 
 ## Cài đặt
@@ -84,6 +85,26 @@ Cần HTTPS (hoặc `localhost`); trình duyệt không cho cài đầy đủ qu
 
 Ứng dụng mở được khi mất mạng, nhưng xem và tải tệp vẫn cần kết nối: tệp và danh sách tệp không được lưu lại trên thiết bị.
 
+## Thư mục ngoài (SSH, Samba)
+
+Muốn dùng thư mục đã có dữ liệu thì **không** đặt nó làm nơi lưu tệp của CloudDrive (`DATA_DIR` phải là một thư mục riêng). Vào **Quản trị → Thư mục ngoài → Thêm thư mục**:
+
+| Thư mục nằm ở | Kiểu | Địa chỉ |
+|---|---|---|
+| Chính máy chủ này | SSH | `127.0.0.1`; với Docker là IP của máy chủ |
+| Máy Linux, NAS bật SSH | SSH | IP của máy đó |
+| Windows, NAS, máy chủ Samba | Samba (SMB 3) | IP của máy đó, thư mục ghi dạng `tên-chia-sẻ/thư-mục-con` |
+
+Thư mục hiện trong kho của quản trị viên đã thêm nó, chia sẻ cho người khác như thư mục thường. Vài điều nên biết:
+
+- **Quyền**: mọi thao tác dùng quyền của tài khoản bạn nhập. Sửa hay ghi đè tệp giữ nguyên chủ sở hữu và quyền; tệp mới thuộc về tài khoản đó.
+- **Thay đổi từ bên ngoài** hiện ra khi mở thư mục. Tìm kiếm và dung lượng được cập nhật thêm mỗi 12 giờ.
+- **Thùng rác** là thư mục ẩn `.clouddrive-trash` nằm ngay trong thư mục đó. Xoá vĩnh viễn hoặc hết hạn thì tệp mới mất thật.
+- **Phiên bản cũ** và ảnh thu nhỏ nằm trên máy chủ CloudDrive; phiên bản cũ có tính vào dung lượng, bản thân tệp ngoài thì không.
+- **Tải lên** đi qua ổ đĩa máy chủ trước, nên cần đủ chỗ trống tạm thời.
+- **Đường dẫn tắt (symlink)**: qua SSH, xoá chỉ gỡ đường dẫn tắt. Samba không cho biết đâu là đường dẫn tắt, nên xoá vĩnh viễn một thư mục có chứa chúng sẽ xoá cả nội dung bên trong nơi chúng trỏ tới.
+- Mật khẩu và khoá SSH được lưu trong cơ sở dữ liệu và có trong bản sao lưu cấu hình. Nên dùng một tài khoản chỉ vào được thư mục cần thiết.
+
 ## Kết nối Telegram
 
 Vào **Quản trị → Telegram** và làm theo ba bước trên màn hình: tạo bot bằng @BotFather, thêm bot làm quản trị viên của một kênh riêng tư (quyền Đăng tin và Xoá tin nhắn), bấm **Dò kênh**. CloudDrive gửi thử rồi tải lại một tệp nhỏ trước khi lưu cấu hình.
@@ -98,8 +119,8 @@ Vào **Quản trị → Telegram** và làm theo ba bước trên màn hình: t�
 
 Có hai phần cần giữ:
 
-1. **Cấu hình và cơ sở dữ liệu**: vào **Quản trị → Sao lưu** để tải về một tệp `.cdbackup`, nên đặt mật khẩu cho tệp. Tệp gồm cài đặt, tài khoản, cây thư mục, link chia sẻ, kết nối Telegram và khoá giải mã. **Mất phần này là mất các tệp trên Telegram**, dù tin nhắn vẫn còn trong kênh.
-2. **Nội dung tệp trên ổ đĩa**: thư mục `blobs` (và `thumbs`) trong thư mục dữ liệu, sao chép bằng rsync hoặc công cụ bạn quen dùng.
+1. **Cấu hình và cơ sở dữ liệu**: vào **Quản trị → Sao lưu** để tải về một tệp `.cdbackup`, nên đặt mật khẩu cho tệp. Tệp gồm cài đặt, tài khoản, cây thư mục, link chia sẻ, thư mục ngoài (kèm mật khẩu của chúng), kết nối Telegram và khoá giải mã. **Mất phần này là mất các tệp trên Telegram**, dù tin nhắn vẫn còn trong kênh.
+2. **Nội dung tệp trên ổ đĩa**: thư mục `blobs` (và `thumbs`) trong thư mục dữ liệu, sao chép bằng rsync hoặc công cụ bạn quen dùng. Tệp trong thư mục ngoài không nằm ở đây, hãy sao lưu chúng ở máy chứa chúng.
 
 **Khôi phục** cũng ở trang đó. Bản hiện tại được giữ lại trong `backups/` của thư mục dữ liệu trước khi thay. Chuyển sang máy chủ mới: cài CloudDrive, chép `blobs` và `thumbs` sang, tạo tài khoản quản trị tạm, rồi khôi phục. Tệp nằm trên Telegram dùng lại được ngay.
 
@@ -118,7 +139,7 @@ Tệp `.db` này không có mật khẩu; trang Sao lưu trên web cũng khôi p
 npm ci
 npm run dev:server      # API ở cổng 8080
 npm run dev:web         # giao diện ở http://localhost:5173
-npm test                # có Telegram giả lập, không cần bot thật
+npm test                # có Telegram và máy chủ SFTP giả lập, không cần máy thật
 npm run typecheck && npm run build
 ```
 

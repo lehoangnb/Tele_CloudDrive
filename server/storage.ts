@@ -185,10 +185,17 @@ export class Storage {
     db.afterCommit(() => this.ctx.worker.kick());
   }
 
+  dropThumbs(ids: string[]) {
+    this.ctx.db.afterCommit(() => ids.forEach((id) => void rm(this.thumbPath(id), { force: true }).catch(() => {})));
+  }
+
+  async writeThumb(id: string, data: Buffer) {
+    await mkdir(path.dirname(this.thumbPath(id)), { recursive: true });
+    await writeFile(this.thumbPath(id), data);
+  }
+
   async saveThumb(blobId: string, data: Buffer) {
-    const file = this.thumbPath(blobId);
-    await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, data);
+    await this.writeThumb(blobId, data);
     this.ctx.db.run('UPDATE blobs SET has_thumb=1 WHERE id=?', blobId);
   }
 }

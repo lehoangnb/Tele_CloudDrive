@@ -1,10 +1,11 @@
-import { ArrowDown, ArrowUp, Check, HardDrive, Link2, LoaderCircle, MoreVertical, Send, Star, TriangleAlert, Users } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Check, HardDrive, Link2, LoaderCircle, MoreVertical, Network, Send, Star, TriangleAlert, Users } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Item } from './api';
 import { isInternalDrag, dragIds, moveInto, setDrag } from './actions';
 import { bytes, when, whenFull } from './format';
 import { locale, t, type Key } from './i18n';
 import { kindOf, KindIcon } from './kinds';
+import { lacksThumb, lazyThumb } from './thumbs';
 
 export type SortKey = 'name' | 'updatedAt' | 'size';
 export interface Sort {
@@ -37,7 +38,7 @@ export function StorageMark({ item }: { item: Listed }) {
   const label = `${t('storedOn')}: ${t(item.storage)}`;
   return (
     <span className="mark" data-tone={item.storage} title={label} role="img" aria-label={label}>
-      {item.storage === 'telegram' ? <Send size={14} /> : <HardDrive size={14} />}
+      {item.storage === 'telegram' ? <Send size={14} /> : item.storage === 'external' ? <Network size={14} /> : <HardDrive size={14} />}
     </span>
   );
 }
@@ -55,8 +56,29 @@ export function Thumb({ item, src }: { item: Listed; src: string }) {
   return item.thumb && !broken ? (
     <img src={`${src}?v=${item.thumb}`} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBroken(true)} />
   ) : (
-    <KindIcon item={item} size={40} />
+    <LazyThumb item={item} />
   );
+}
+
+function LazyThumb({ item }: { item: Listed }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const wanted = lacksThumb(item);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      seen.disconnect();
+      void lazyThumb(item).then((u) => live && setUrl(u));
+    });
+    seen.observe(ref.current!);
+    return () => {
+      live = false;
+      seen.disconnect();
+    };
+  }, [wanted, item.id, item.updatedAt]);
+  return url ? <img src={url} alt="" draggable={false} /> : <span ref={ref}><KindIcon item={item} size={40} /></span>;
 }
 
 interface Props<T extends Listed> {
@@ -110,7 +132,7 @@ export function ItemList<T extends Listed>(p: Props<T>) {
         e.preventDefault();
         p.onMenu(item, { x: e.clientX, y: e.clientY });
       },
-      draggable: p.draggable,
+      draggable: p.draggable && !item.mount,
       onDragStart: (e: React.DragEvent) => {
         if (!p.draggable) return;
         const ids = isSelected ? [...selected!] : [item.id];

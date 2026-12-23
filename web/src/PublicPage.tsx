@@ -50,7 +50,7 @@ export function PublicPage({ appName }: { appName: string }) {
       </header>
       <main className="content">
         {q.isError ? (
-          q.error instanceof ApiFailure && q.error.status >= 400 && q.error.status < 500 ? <Empty icon={Lock} title={errorText(q.error)} /> : <LoadError error={q.error} retry={() => void q.refetch()} />
+          q.error instanceof ApiFailure && q.error.status >= 400 && q.error.status < 500 && q.error.status !== 424 ? <Empty icon={Lock} title={errorText(q.error)} /> : <LoadError error={q.error} retry={() => void q.refetch()} />
         ) : !d ? null : d.locked ? (
           <Unlock base={base} onDone={() => void q.refetch()} />
         ) : single ? (

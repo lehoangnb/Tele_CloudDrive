@@ -145,6 +145,22 @@ const MIGRATIONS = [
   );
   CREATE INDEX activity_node ON activity(node_id, id);
   `,
+  /*
+   * Folders on other machines. Everything inside one is mirrored in `nodes` with mount_id set and no blob: names, sizes
+   * and dates are copies of what the other machine last reported, while the content is only ever read from there.
+   */
+  `
+  CREATE TABLE mounts (
+    id TEXT PRIMARY KEY,
+    node_id TEXT NOT NULL UNIQUE REFERENCES nodes(id) ON DELETE CASCADE,
+    config TEXT NOT NULL,
+    secret TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  ALTER TABLE nodes ADD COLUMN mount_id TEXT;
+  ALTER TABLE nodes ADD COLUMN thumb TEXT;
+  CREATE INDEX nodes_mount ON nodes(mount_id) WHERE mount_id IS NOT NULL;
+  `,
 ];
 
 export class Db {

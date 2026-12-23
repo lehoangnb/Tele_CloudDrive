@@ -22,6 +22,9 @@ export function cleanName(input: unknown): string {
   return name;
 }
 
+/** Names from other systems may hold characters that archives and our own folders do not allow. */
+export const safeName = (name: string) => name.replace(/[/\\\u0000-\u001f\u007f]/g, '_');
+
 export function splitExt(name: string): [string, string] {
   const m = /^(.+?)((?:\.tar)?\.[A-Za-z0-9]{1,10})$/.exec(name);
   return m ? [m[1], m[2]] : [name, ''];

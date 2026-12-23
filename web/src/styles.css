@@ -15,6 +15,7 @@
   --select-line: #e9b13a;
   --local: #14805f;
   --telegram: #1b7cbc;
+  --external: #9a5b13;
   --danger: #c22f2f;
   --danger-soft: #fdecec;
   --focus: #2b5fd9;
@@ -54,6 +55,7 @@
   --select-line: #a67c25;
   --local: #46c79b;
   --telegram: #58b2ec;
+  --external: #e0a35c;
   --danger: #ff8080;
   --danger-soft: #3a1f25;
   --focus: #86aaff;
@@ -102,6 +104,7 @@ svg { flex: none; }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 [data-tone='local'] { --tone: var(--local); }
 [data-tone='telegram'] { --tone: var(--telegram); }
+[data-tone='external'] { --tone: var(--external); }
 
 /* ---- controls ---- */
 .btn {
@@ -472,7 +475,10 @@ td small { display: block; }
 .is-off { opacity: .6; }
 .cell-actions { text-align: right; padding-right: 0; }
 .field-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 20px; max-width: 460px; }
+.host-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 0 12px; }
 .pill { padding: 3px 12px; border-radius: 12px; background: var(--sunken); color: var(--muted); font-size: 13px; font-weight: 500; }
+.pill[data-bad] { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); }
+.key-text { font: 12.5px/1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace; overflow-wrap: anywhere; }
 .pill[data-on] { background: color-mix(in srgb, var(--telegram) 16%, var(--surface)); color: var(--telegram); }
 .steps { counter-reset: s; margin-block: 18px; display: grid; gap: 16px; }
 .steps li { counter-increment: s; position: relative; padding-left: 42px; }

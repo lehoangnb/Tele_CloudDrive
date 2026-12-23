@@ -5,6 +5,8 @@ import { Auth } from './auth.ts';
 import { Backup } from './backup.ts';
 import type { Config } from './config.ts';
 import { Db } from './db.ts';
+import { External } from './external.ts';
+import { Jobs } from './jobs.ts';
 import { Nodes } from './nodes.ts';
 import { Settings } from './settings.ts';
 import { Storage } from './storage.ts';
@@ -22,6 +24,8 @@ export interface Ctx {
   worker: Worker;
   auth: Auth;
   nodes: Nodes;
+  external: External;
+  jobs: Jobs;
   uploads: Uploads;
   backup: Backup;
 }
@@ -36,6 +40,8 @@ export function createContext(config: Config, log: FastifyBaseLogger): Ctx {
   ctx.worker = new Worker(ctx);
   ctx.auth = new Auth(ctx);
   ctx.nodes = new Nodes(ctx);
+  ctx.external = new External(ctx);
+  ctx.jobs = new Jobs();
   ctx.uploads = new Uploads(ctx);
   ctx.backup = new Backup(ctx);
   return ctx;

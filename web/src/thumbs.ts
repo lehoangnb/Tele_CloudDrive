@@ -1,4 +1,44 @@
+import { api, fileUrl } from './api';
+import type { Listed } from './ItemList';
+
 const SIZE = 480;
+const LAZY_LIMIT = 20 * 1024 * 1024;
+
+/** Pictures that arrived without passing through a browser have no preview until someone who may add one sees them. */
+export const lacksThumb = (i: Listed) =>
+  !!i.external && !i.thumb && !i.trashedAt && (i.role === 'owner' || i.role === 'editor') &&
+  i.mime.startsWith('image/') && i.mime !== 'image/svg+xml' && i.size > 0 && i.size <= LAZY_LIMIT;
+
+const made = new Map<string, Promise<string | null>>();
+const waiting: (() => void)[] = [];
+let busy = 0;
+
+/** Draws a missing preview, stores it on the server and returns an address to show right away. */
+export function lazyThumb(item: Listed): Promise<string | null> {
+  const key = `${item.id} ${item.updatedAt}`;
+  let job = made.get(key);
+  if (!job) {
+    job = drawLater(item).catch(() => null);
+    made.set(key, job);
+  }
+  return job;
+}
+
+async function drawLater(item: Listed): Promise<string | null> {
+  if (busy >= 2) await new Promise<void>((go) => waiting.push(go));
+  busy++;
+  try {
+    const res = await fetch(fileUrl(item.id));
+    if (!res.ok) return null;
+    const thumb = await makeThumb(new File([await res.blob()], item.name, { type: item.mime }));
+    if (!thumb) return null;
+    await api('PUT', `/api/files/${item.id}/thumb`, thumb);
+    return URL.createObjectURL(thumb);
+  } finally {
+    busy--;
+    waiting.shift()?.();
+  }
+}
 
 function draw(source: CanvasImageSource, w: number, h: number): Promise<Blob | null> {
   const scale = Math.min(1, SIZE / Math.max(w, h));
