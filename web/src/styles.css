@@ -423,6 +423,15 @@ dialog::backdrop { background: rgb(12 17 27 / 55%); }
 .office-pages.is-slides { width: min(1100px, 100%); }
 .sheet { --line: #dbe1eb; --sunken: #f4f6fa; --muted: #56627a; }
 :root[data-theme='dark'] .sheet { --line: #2a354a; --sunken: #131a27; --muted: #9ca8be; }
+.archive { --line: #dbe1eb; --hover: #eef1f6; --ink: #172033; --muted: #56627a; max-width: calc(100% - 116px); }
+:root[data-theme='dark'] .archive { --line: #2a354a; --hover: #212b3d; --ink: #e8ecf4; --muted: #9ca8be; }
+.archive-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.archive-bar .crumbs { margin: 0; }
+.archive-note { padding: 8px 20px; border-bottom: 1px solid var(--line); font-size: 13.5px; color: var(--muted); }
+.archive-list { flex: 1; overflow: auto; padding: 0 12px; }
+.archive-list:focus-visible { outline-offset: -3px; }
+.archive .row-head { position: sticky; top: 0; z-index: 1; background: var(--paper); }
+.archive .item:has([data-kind='folder']) { cursor: pointer; }
 .sheet-scroll { flex: 1; overflow: auto; }
 .sheet table { width: max-content; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .sheet th, .sheet td { height: 26px; padding: 3px 8px; border: solid var(--line); border-width: 0 1px 1px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -553,6 +562,7 @@ summary { cursor: pointer; font-weight: 500; padding-block: 4px; }
   .search input { padding-right: 10px; }
   .explorer { padding: 0; }
   .office, .paper.sheet { width: 100%; }
+  .archive { max-width: none; }
   .stage { padding-inline: 8px; }
   .content { border-radius: 18px 18px 0 0; padding-inline: 14px; }
   .bar { margin-inline: -14px; padding-inline: 14px; }

@@ -37,7 +37,7 @@ function parseRange(header: string | undefined, size: number): { start: number; 
   return start > end || start >= size ? 'invalid' : { start, end };
 }
 
-interface Source {
+export interface Source {
   etag: string;
   size: number;
   open(start: number, end: number): Promise<Readable>;
@@ -50,17 +50,25 @@ interface SendOptions {
   ranges?: boolean;
 }
 
-export async function sendBlob(ctx: Ctx, req: FastifyRequest, reply: FastifyReply, blobId: string | null, o: SendOptions) {
+function blobSource(ctx: Ctx, blobId: string | null): Source {
   const blob = blobId && ctx.storage.blob(blobId);
   if (!blob) throw notFound();
-  return send(req, reply, { etag: `"${blob.id}"`, size: blob.size, open: (start, end) => ctx.storage.open(blob, start, end) }, o);
+  return { etag: `"${blob.id}"`, size: blob.size, open: (start, end) => ctx.storage.open(blob, start, end) };
+}
+
+/** A file's bytes, wherever they are stored. */
+export async function nodeSource(ctx: Ctx, node: NodeRow): Promise<Source> {
+  if (!node.mount_id) return blobSource(ctx, node.blob_id);
+  const file = await ctx.external.file(node);
+  return { ...file, etag: `"${node.id}-${file.size}-${file.mtime}"` };
+}
+
+export async function sendBlob(ctx: Ctx, req: FastifyRequest, reply: FastifyReply, blobId: string | null, o: SendOptions) {
+  return send(req, reply, blobSource(ctx, blobId), o);
 }
 
 export async function sendNode(ctx: Ctx, req: FastifyRequest, reply: FastifyReply, node: NodeRow, o: Omit<SendOptions, 'name' | 'mime'>) {
-  const options = { ...o, name: node.name, mime: node.mime };
-  if (!node.mount_id) return sendBlob(ctx, req, reply, node.blob_id, options);
-  const file = await ctx.external.file(node);
-  return send(req, reply, { ...file, etag: `"${node.id}-${file.size}-${file.mtime}"` }, options);
+  return send(req, reply, await nodeSource(ctx, node), { ...o, name: node.name, mime: node.mime });
 }
 
 async function send(req: FastifyRequest, reply: FastifyReply, file: Source, o: SendOptions) {

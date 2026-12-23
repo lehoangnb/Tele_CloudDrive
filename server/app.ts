@@ -4,13 +4,14 @@ import Fastify, { LogController, type FastifyInstance, type FastifyRequest } fro
 import { createReadStream, existsSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { registerAdmin } from './admin.ts';
+import { listArchive } from './archive.ts';
 import { checkPassword, hashPassword, verifyPassword, type User } from './auth.ts';
 import type { Config } from './config.ts';
 import { createContext, type Ctx } from './context.ts';
 import { ApiError, badRequest, forbidden, notFound } from './errors.ts';
 import { Links } from './links.ts';
 import type { NodeRow } from './nodes.ts';
-import { mimeOf, sendBlob, sendNode, sendZip } from './send.ts';
+import { mimeOf, nodeSource, sendBlob, sendNode, sendZip } from './send.ts';
 import { asBody, idList, newId, now, storageKind, str } from './util.ts';
 
 declare module 'fastify' {
@@ -191,6 +192,13 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     if (download && req.method !== 'HEAD' && (limited || !req.headers.range)) links.countDownload(link);
     // Partial requests would let one visitor use up (or dodge) a download limit.
     return sendNode(ctx, req, reply, node, { download, ranges: !limited });
+  });
+
+  app.get<P<'token' | 'id'>>('/api/public/:token/files/:id/archive', async (req) => {
+    const { link, node } = links.item(req, req.params.token, req.params.id);
+    if (node.type !== 'file') throw badRequest();
+    if (link.max_downloads !== null) throw forbidden();
+    return listArchive(node.name, await nodeSource(ctx, node));
   });
 
   app.get<P<'token' | 'id'>>('/api/public/:token/thumb/:id', async (req, reply) => {
@@ -377,6 +385,11 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
       const n = nodes.need(req.user, req.params.id);
       if (n.type !== 'file') throw badRequest();
       return sendNode(ctx, req, reply, n, { download: req.query.dl === '1' });
+    });
+    api.get<P<'id'>>('/api/files/:id/archive', async (req) => {
+      const n = nodes.need(req.user, req.params.id);
+      if (n.type !== 'file') throw badRequest();
+      return listArchive(n.name, await nodeSource(ctx, n));
     });
     api.get<P<'id' | 'vid'>>('/api/files/:id/versions/:vid', async (req, reply) => {
       const n = nodes.need(req.user, req.params.id);

@@ -258,7 +258,7 @@ export function ItemList<T extends Listed>(p: Props<T>) {
             </span>
             {p.extra && <span className="col-extra clip">{p.extra.cell(item)}</span>}
             <span className="col-date" title={whenFull(date.get(item))}>{when(date.get(item))}</span>
-            <span className="col-size">{item.type === 'file' ? bytes(item.size) : '–'}</span>
+            <span className="col-size">{item.type === 'file' && item.size >= 0 ? bytes(item.size) : '–'}</span>
             <span className="col-mark"><StorageMark item={item} /></span>
             <span className="col-dots">{dots(item)}</span>
           </div>

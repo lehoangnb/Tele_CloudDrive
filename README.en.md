@@ -1,6 +1,6 @@
 # CloudDrive
 
-A self-hosted drive in the spirit of Google Drive and Dropbox. Files live on your Linux server's disk, or are encrypted and stored on Telegram. Vietnamese and English, light and dark, works on phones. Previews images, video, audio, PDF, text, Word, Excel and PowerPoint right in the browser (not the old `.doc` and `.ppt` formats). ([Tiếng Việt](README.md))
+A self-hosted drive in the spirit of Google Drive and Dropbox. Files live on your Linux server's disk, or are encrypted and stored on Telegram. Vietnamese and English, light and dark, works on phones. Previews images, video, audio, PDF, text, Word, Excel and PowerPoint right in the browser (not the old `.doc` and `.ppt` formats), and lists what is inside `.zip`, `.rar`, `.7z`, `.tar`, `.tar.gz` and `.tar.zst` archives. ([Tiếng Việt](README.md))
 
 ## Install
 

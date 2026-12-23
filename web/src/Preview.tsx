@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Download, ExternalLink, Pencil, Save, Share2, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { errorText, refresh, startDownload } from './api';
+import { Archive } from './Archive';
 import { saveText, storageOf } from './actions';
 import { bytes } from './format';
 import { t } from './i18n';
@@ -110,6 +111,7 @@ function Body({ item, url, editable, setDirty }: { item: Listed; url: string; ed
     );
   }
   if (isText(item)) return item.size > TEXT_LIMIT ? none(t('textTooBig')) : <TextBody item={item} url={url} editable={editable} setDirty={setDirty} onFail={() => setFailed(true)} />;
+  if (kind === 'archive') return <Archive item={item} url={url} onFail={none} />;
   return none(t('noPreview'));
 }
 

@@ -11,7 +11,9 @@ export function bytes(n: number): string {
   return `${n.toLocaleString(locale(), { maximumFractionDigits: n < 10 ? 1 : 0 })} ${units[i]}`;
 }
 
+/** Zero stands for an unknown time. */
 export function when(ms: number): string {
+  if (!ms) return '–';
   const d = new Date(ms);
   const today = new Date();
   if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
@@ -22,4 +24,4 @@ export function when(ms: number): string {
   });
 }
 
-export const whenFull = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
+export const whenFull = (ms: number) => (!ms ? '' : new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }));
