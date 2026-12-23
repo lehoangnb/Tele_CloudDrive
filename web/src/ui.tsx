@@ -381,6 +381,14 @@ export function Empty(p: { icon: LucideIcon; title: string; text?: string; child
 }
 
 export function LoadError({ error, retry }: { error: unknown; retry: () => void }) {
+  const latest = useRef(retry);
+  latest.current = retry;
+  // Covers an app opened while offline, where the query client never saw the connection drop.
+  useEffect(() => {
+    const online = () => latest.current();
+    addEventListener('online', online);
+    return () => removeEventListener('online', online);
+  }, []);
   return (
     <div className="empty">
       <h2>{errorText(error)}</h2>

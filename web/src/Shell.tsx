@@ -1,4 +1,4 @@
-import { Clock, FilePlus2, FolderPlus, FolderUp, HardDrive, Languages, Link2, LogOut, Menu, Monitor, Moon, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
+import { Clock, Download, FilePlus2, FolderPlus, FolderUp, HardDrive, Languages, Link2, LogOut, Menu, Monitor, Moon, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { act, api, queryClient, refresh, type Listing, type Me, type StorageKind } from './api';
@@ -6,6 +6,7 @@ import { beginUpload, dragIds, isInternalDrag, newFolder, newTextFile } from './
 import { bytes } from './format';
 import { getLang, setLang, t, type Key } from './i18n';
 import { setTheme, useTheme, type Theme } from './theme';
+import { useInstall } from './pwa';
 import { attempt, IconButton, Logo, openMenu, Segments, toast } from './ui';
 import { readDrop, readInput } from './uploads';
 import { UploadTray } from './UploadTray';
@@ -246,6 +247,7 @@ function SearchBox() {
 
 function UserMenu({ me }: { me: Me }) {
   const nav = useNavigate();
+  const install = useInstall();
   return (
     <button
       className="avatar"
@@ -257,6 +259,7 @@ function UserMenu({ me }: { me: Me }) {
           { heading: `${me.name} · @${me.username}` },
           { label: t('settings'), icon: UserRound, run: () => void nav('/account') },
           ...(me.role === 'admin' ? [{ label: t('admin'), icon: ShieldCheck, run: () => void nav('/admin') }] : []),
+          ...(install ? [{ label: t('installApp'), icon: Download, run: install }] : []),
           'line',
           {
             label: t('signOut'),

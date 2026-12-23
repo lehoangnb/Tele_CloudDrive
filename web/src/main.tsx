@@ -11,6 +11,7 @@ import { Browse, SearchPage, ViewPage } from './Browse';
 import { useLang } from './i18n';
 import { LinksPage } from './Links';
 import { PublicPage } from './PublicPage';
+import './pwa';
 import { Shell } from './Shell';
 import { SignIn } from './SignIn';
 import './styles.css';

@@ -59,6 +59,15 @@ docker compose --profile https up -d
 
 Nếu đã có reverse proxy, chỉ cần đặt `TRUST_PROXY=1` rồi trỏ proxy về cổng của CloudDrive. Proxy phải gửi `X-Forwarded-For` và `X-Forwarded-Proto`, và cho phép mỗi yêu cầu ít nhất 10 MB. Mẫu cho nginx: [deploy/nginx.conf](deploy/nginx.conf). Chỉ bật `TRUST_PROXY=1` khi có proxy đứng trước và cổng của CloudDrive không mở thẳng ra ngoài.
 
+## Cài như ứng dụng (PWA)
+
+Cần HTTPS (hoặc `localhost`); trình duyệt không cho cài đầy đủ qua `http://<ip>`.
+
+- **Chrome, Edge, Android**: menu tài khoản → **Cài ứng dụng**.
+- **iPhone, iPad**: Safari → Chia sẻ → **Thêm vào MH chính**.
+
+Ứng dụng mở được khi mất mạng, nhưng xem và tải tệp vẫn cần kết nối: tệp và danh sách tệp không được lưu lại trên thiết bị.
+
 ## Kết nối Telegram
 
 Vào **Quản trị → Telegram** và làm theo ba bước trên màn hình: tạo bot bằng @BotFather, thêm bot làm quản trị viên của một kênh riêng tư (quyền Đăng tin và Xoá tin nhắn), bấm **Dò kênh**. CloudDrive gửi thử rồi tải lại một tệp nhỏ trước khi lưu cấu hình.

@@ -30,6 +30,10 @@ Open `http://<server-ip>:8080` and create the admin account **right away**, beca
 
 **HTTPS:** set `DOMAIN`, `BIND=127.0.0.1` and `TRUST_PROXY=1` in `.env`, then run `docker compose --profile https up -d`. With your own reverse proxy, set `TRUST_PROXY=1` and point the proxy at CloudDrive's port. It must send `X-Forwarded-For` and `X-Forwarded-Proto` and allow request bodies of at least 10 MB ([nginx example](deploy/nginx.conf)). Set `TRUST_PROXY=1` only behind a proxy.
 
+## Install as an app (PWA)
+
+Needs HTTPS (or `localhost`). In Chrome, Edge or on Android: account menu → **Install app**. On iPhone or iPad: Safari → Share → **Add to Home Screen**. The app opens without a connection, but files and listings are never stored on the device, so browsing them still needs the server.
+
 ## Telegram storage
 
 Go to **Administration → Telegram** and follow the three steps. Files upload to the server first, then move to your private channel in the background as encrypted 19 MB pieces. Things to know:

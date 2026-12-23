@@ -525,6 +525,11 @@ summary { cursor: pointer; font-weight: 500; padding-block: 4px; }
 .unlock .empty { min-height: 0; padding-bottom: 8px; }
 .unlock .btn { width: 100%; }
 
+/* ---- notches and home bars, when installed on a phone ---- */
+.shell, .signin, .public, .preview { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.toasts { margin-bottom: env(safe-area-inset-bottom); }
+.tray { margin: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0; }
+
 /* ---- smaller screens ---- */
 @media (max-width: 1080px) {
   .details { position: fixed; z-index: 20; inset: 0 0 0 auto; border-radius: 16px 0 0 16px; box-shadow: var(--shadow); width: min(330px, 92vw); }
@@ -532,6 +537,7 @@ summary { cursor: pointer; font-weight: 500; padding-block: 4px; }
 @media (max-width: 860px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .side { position: fixed; z-index: 50; inset: 0 auto 0 0; width: min(290px, 84vw); translate: -102% 0; visibility: hidden; transition: translate .2s ease-out, visibility .2s; }
+  .side { padding: calc(16px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); }
   .drawer-open .side { translate: 0; visibility: visible; }
   .drawer-open .scrim { display: block; position: fixed; z-index: 45; inset: 0; background: rgb(12 17 27 / 55%); }
   .drawer-close, .drawer-toggle { display: inline-grid; }

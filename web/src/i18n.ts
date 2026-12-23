@@ -22,6 +22,7 @@ const S = {
   itemsN: ['{n} mục', '{n} items'],
   filesN: ['{n} tệp', '{n} files'],
   menu: ['Mở menu', 'Open menu'],
+  installApp: ['Cài ứng dụng', 'Install app'],
 
   // sign in
   signIn: ['Đăng nhập', 'Sign in'],

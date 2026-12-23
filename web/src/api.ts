@@ -110,8 +110,11 @@ export async function api<T = { ok: true }>(method: string, url: string, body?: 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      // Being offline shows an error at once instead of waiting silently, and everything reloads on reconnect.
+      networkMode: 'always',
+      refetchOnReconnect: true,
       staleTime: 5000,
-      retry: (n, e) => n < 2 && e instanceof ApiFailure && (e.status === 0 || e.status >= 502),
+      retry: (n, e) => n < 2 && navigator.onLine && e instanceof ApiFailure && (e.status === 0 || e.status >= 502),
     },
   },
 });
