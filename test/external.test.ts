@@ -99,6 +99,8 @@ for (const s of servers) {
       const input = { ...NOTHING, ...base, password, name: 'X' };
       await u.fails('forbidden', 'POST', '/api/admin/mounts', input);
       await t.admin.fails('external_auth', 'POST', '/api/admin/mounts', { ...input, password: 'wrong' });
+      // Servers that turn unknown users into guests must say the same.
+      if (base.kind === 'smb') await t.admin.fails('external_auth', 'POST', '/api/admin/mounts', { ...input, username: 'nobody-here' });
       await t.admin.fails('external_offline', 'POST', '/api/admin/mounts', { ...input, port: 1 });
       await t.admin.fails('external_missing', 'POST', '/api/admin/mounts', { ...input, path: `${base.path}/nope`.replace(/^\//, '') });
       await t.admin.fails('external_secret_required', 'POST', '/api/admin/mounts', { ...input, password: '' });

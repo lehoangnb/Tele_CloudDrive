@@ -3,7 +3,7 @@ import type { Readable } from 'node:stream';
 import { Client, SmbAuthError, SmbError } from 'smb3-client';
 // The package's public API cannot read part of a file, list sizes or keep an open file, but its building blocks can.
 // They are not covered by its version promise, which is why package.json pins the exact version.
-import type { Connection } from '../node_modules/smb3-client/dist/connection/connection.js';
+import { Connection } from '../node_modules/smb3-client/dist/connection/connection.js';
 import { Open } from '../node_modules/smb3-client/dist/open/open.js';
 import { readAt } from '../node_modules/smb3-client/dist/open/read.js';
 import { writeAll } from '../node_modules/smb3-client/dist/open/write.js';
@@ -26,12 +26,37 @@ const REPLY_MS = 60_000;
 const REPARSE_POINT = 0x400;
 const OPEN_REPARSE_POINT = 0x200000;
 const NAME_INVALID = 0xc0000033;
+const LOGON_FAILURE = 0xc000006d;
+const GUEST_OR_ANONYMOUS = 3;
 /** Statuses that mean the sign-in itself is no longer valid: signed out, expired, or the share went away. */
 const STALE = new Set([0xc0000203, 0xc000035c, 0xc00000c9]);
 
 const EPOCH = 11644473600000;
 const toMs = (filetime: bigint) => Number(filetime / 10000n) - EPOCH;
 const toFiletime = (ms: number) => BigInt(Math.floor(ms) + EPOCH) * 10000n;
+
+/**
+ * The library pads its greeting after the last negotiate context too. The protocol only pads between them, and Samba
+ * up to 4.14 refuses the whole greeting (STATUS_INVALID_PARAMETER) when anything follows the last one.
+ */
+function trimGreeting(body: Buffer) {
+  let end = body.readUInt32LE(28) - 64; // counted from the start of the 64-byte header
+  for (let left = body.readUInt16LE(32); left > 0; left--) {
+    const start = Math.ceil(end / 8) * 8;
+    end = start + 8 + body.readUInt16LE(start + 2);
+  }
+  return body.subarray(0, end);
+}
+const send = Connection.prototype.send;
+Connection.prototype.send = async function (command, body, options) {
+  const reply = await send.call(this, command, command === SmbCommand.NEGOTIATE ? trimGreeting(body) : body, options);
+  // Many Samba servers let an unknown user in as a guest. Such a session has no key to sign or encrypt with, so the
+  // server would hang up on the next request; say what is really wrong instead.
+  if (command === SmbCommand.SESSION_SETUP && isSuccess(reply.header.status) && reply.body.readUInt16LE(2) & GUEST_OR_ANONYMOUS) {
+    throw new SmbAuthError({ status: LOGON_FAILURE, message: 'signed in as a guest only' });
+  }
+  return reply;
+};
 
 interface Session {
   client: Client;
