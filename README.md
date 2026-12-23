@@ -28,11 +28,27 @@ Cần systemd và CPU x86_64 hoặc arm64. Script tự tải Node.js riêng nế
 
 ```bash
 sudo bash install.sh
-# hoặc chọn cổng và nơi lưu tệp
-sudo PORT=9000 DATA_DIR=/mnt/hdd/clouddrive bash install.sh
 ```
 
-Mở `http://<ip-máy-chủ>:8080` và tạo tài khoản quản trị. **Làm ngay sau khi cài**: ai mở trang trước sẽ tạo được tài khoản này. Muốn chắc chắn, đặt sẵn `ADMIN_USERNAME` và `ADMIN_PASSWORD` (ít nhất 8 ký tự).
+Lần đầu, script hỏi cổng, nơi lưu tệp, có dùng reverse proxy không và tài khoản quản trị; nhấn Enter để lấy giá trị mặc định. Cập nhật thì không hỏi lại; muốn đổi, sửa `/etc/clouddrive.env` rồi chạy `sudo systemctl restart clouddrive` (đổi `DATA_DIR` thì chạy lại `install.sh`).
+
+Cài tự động thì truyền sẵn giá trị, mục nào đã có sẽ không hỏi:
+
+```bash
+sudo PORT=9000 DATA_DIR=/mnt/hdd/clouddrive ADMIN_USERNAME=admin ADMIN_PASSWORD='...' bash install.sh
+```
+
+Không muốn build trên máy chủ thì build sẵn trên máy của bạn (kể cả Windows) rồi chép đúng một tệp `release/install.sh` sang:
+
+```bash
+npm ci && npm run build   # tạo release/install.sh, đã kèm sẵn ứng dụng
+scp release/install.sh user@may-chu:
+ssh -t user@may-chu sudo bash install.sh
+```
+
+Cập nhật cũng làm y như vậy.
+
+Mở `http://<ip-máy-chủ>:8080` và đăng nhập. Nếu chưa đặt tài khoản quản trị khi cài (như với Docker), **tạo ngay trên trang này**: ai mở trang trước sẽ tạo được nó. Muốn chắc chắn, đặt sẵn `ADMIN_USERNAME` và `ADMIN_PASSWORD` (ít nhất 8 ký tự).
 
 | | Docker | Cài trực tiếp |
 |---|---|---|

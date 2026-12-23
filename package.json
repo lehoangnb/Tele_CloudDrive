@@ -12,7 +12,7 @@
     "dev:web": "vite",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test --test-timeout=30000 \"test/*.test.ts\"",
-    "build": "node build.mjs",
+    "build": "node build.mjs && node pack.mjs",
     "start": "node dist/server.cjs"
   },
   "dependencies": {

@@ -15,10 +15,23 @@ docker compose up -d --build
 
 ```bash
 sudo bash install.sh
-sudo PORT=9000 DATA_DIR=/mnt/hdd/clouddrive bash install.sh   # with options
 ```
 
-Open `http://<server-ip>:8080` and create the admin account **right away**, because the first visitor gets to create it. To avoid that window, set `ADMIN_USERNAME` and `ADMIN_PASSWORD` (8+ characters) beforehand.
+The first run asks for the port, data folder, reverse proxy and admin account; press Enter for the defaults. Updates ask nothing. To change settings later, edit `/etc/clouddrive.env` and run `sudo systemctl restart clouddrive` (after changing `DATA_DIR`, run `install.sh` again). For unattended installs, pass values up front and they are not asked:
+
+```bash
+sudo PORT=9000 DATA_DIR=/mnt/hdd/clouddrive ADMIN_USERNAME=admin ADMIN_PASSWORD='...' bash install.sh
+```
+
+To avoid building on the server, build on your own machine (Windows works too) and copy the single file `release/install.sh`. Update the same way.
+
+```bash
+npm ci && npm run build   # creates release/install.sh with the app attached
+scp release/install.sh user@server:
+ssh -t user@server sudo bash install.sh
+```
+
+Open `http://<server-ip>:8080` and sign in. If you did not set an admin account during install (as with Docker), create it **right away**, because the first visitor gets to. To avoid that window, set `ADMIN_USERNAME` and `ADMIN_PASSWORD` (8+ characters) beforehand.
 
 | | Docker | Direct |
 |---|---|---|
