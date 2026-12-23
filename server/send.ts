@@ -1,0 +1,111 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { lookup } from 'mime-types';
+import { ZipFile } from 'yazl';
+import type { Ctx } from './context.ts';
+import { ApiError, notFound } from './errors.ts';
+import type { NodeRow } from './nodes.ts';
+import { toApiError } from './telegram.ts';
+
+const TEXT_LIKE = /^(text\/|application\/(json|javascript|xml|x-sh|x-yaml|yaml|sql|toml|x-httpd-php)|.+\+(json|xml)$)/;
+const CODE_EXT = /\.(ts|tsx|jsx|vue|svelte|py|go|rs|c|h|cpp|hpp|cs|java|kt|swift|rb|php|sh|bat|ps1|ini|conf|cfg|env|log|toml|sql|lua|dart|gradle|properties|gitignore|srt|vtt)$/i;
+
+export function mimeOf(name: string): string {
+  if (CODE_EXT.test(name)) return 'text/plain';
+  return lookup(name) || 'application/octet-stream';
+}
+
+/** Uploaded files share our origin, so anything a browser could execute is neutralised here. */
+function inlineType(mime: string): string | null {
+  if (mime === 'image/svg+xml' || mime === 'application/pdf') return mime;
+  if (TEXT_LIKE.test(mime)) return 'text/plain; charset=utf-8';
+  if (/^(image|video|audio)\/[\w.+-]+$/.test(mime)) return mime;
+  return null;
+}
+
+export function disposition(kind: 'inline' | 'attachment', name: string): string {
+  const ascii = name.normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/["\\%]/g, '_') || 'file';
+  const utf8 = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+}
+
+function parseRange(header: string | undefined, size: number): { start: number; end: number } | null | 'invalid' {
+  const m = header && /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  return start > end || start >= size ? 'invalid' : { start, end };
+}
+
+export async function sendBlob(
+  ctx: Ctx,
+  req: FastifyRequest,
+  reply: FastifyReply,
+  blobId: string | null,
+  o: { name: string; mime: string; download: boolean; ranges?: boolean },
+) {
+  const blob = blobId && ctx.storage.blob(blobId);
+  if (!blob) throw notFound();
+  const type = inlineType(o.mime);
+  const etag = `"${blob.id}"`;
+  reply
+    .header('etag', etag)
+    .header('cache-control', 'private, no-cache')
+    .header('content-type', type ?? 'application/octet-stream')
+    .header('content-disposition', disposition(o.download || !type ? 'attachment' : 'inline', o.name));
+  if (o.mime !== 'application/pdf') {
+    reply.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'; sandbox");
+  }
+  if (o.ranges !== false) {
+    reply.header('accept-ranges', 'bytes');
+    if (req.headers['if-none-match'] === etag) return reply.code(304).send();
+  }
+  const ifRange = req.headers['if-range'];
+  const range = o.ranges === false || (ifRange && ifRange !== etag) ? null : parseRange(req.headers.range, blob.size);
+  if (range === 'invalid') return reply.code(416).header('content-range', `bytes */${blob.size}`).send();
+
+  const { start, end } = range ?? { start: 0, end: blob.size - 1 };
+  if (range) reply.code(206).header('content-range', `bytes ${start}-${end}/${blob.size}`);
+  reply.header('content-length', end - start + 1);
+  if (req.method === 'HEAD') return reply.send();
+  try {
+    return await reply.send(await ctx.storage.open(blob, start, end));
+  } catch (e) {
+    for (const h of ['content-length', 'content-range', 'content-disposition', 'etag', 'accept-ranges']) reply.removeHeader(h);
+    throw toApiError(e);
+  }
+}
+
+/** Streams a store-only zip; file data is opened one entry at a time. */
+export function sendZip(ctx: Ctx, reply: FastifyReply, entries: { path: string; node: NodeRow }[], name: string) {
+  if (!entries.length) throw new ApiError(404, 'not_found');
+  const zip = new ZipFile();
+  const out = zip.outputStream as unknown as NodeJS.ReadableStream & { destroy(e?: Error): void };
+  zip.on('error', (e: Error) => {
+    ctx.log.warn(e, 'zip download failed');
+    out.destroy(e);
+  });
+  for (const { path, node } of entries) {
+    const mtime = new Date(node.updated_at);
+    if (node.type === 'folder') zip.addEmptyDirectory(path, { mtime });
+    else {
+      zip.addReadStreamLazy(path, { mtime, compress: false, size: node.size }, (cb) => {
+        const blob = ctx.storage.blob(node.blob_id!);
+        if (!blob) return cb(new Error('blob is gone'), null as never);
+        ctx.storage.open(blob).then(
+          (s) => {
+            // A visitor closing the tab must also stop the file currently being read.
+            reply.raw.once('close', () => s.destroy());
+            cb(null, s);
+          },
+          (e) => cb(e, null as never),
+        );
+      });
+    }
+  }
+  zip.end();
+  return reply
+    .header('content-type', 'application/zip')
+    .header('cache-control', 'no-store')
+    .header('content-disposition', disposition('attachment', `${name}.zip`))
+    .send(out);
+}

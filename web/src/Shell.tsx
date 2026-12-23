@@ -1,0 +1,299 @@
+import { Clock, FilePlus2, FolderPlus, FolderUp, HardDrive, Languages, Link2, LogOut, Menu, Monitor, Moon, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { act, api, queryClient, refresh, type Listing, type Me, type StorageKind } from './api';
+import { beginUpload, dragIds, isInternalDrag, newFolder, newTextFile } from './actions';
+import { bytes } from './format';
+import { getLang, setLang, t, type Key } from './i18n';
+import { setTheme, useTheme, type Theme } from './theme';
+import { attempt, IconButton, Logo, openMenu, Segments, toast } from './ui';
+import { readDrop, readInput } from './uploads';
+import { UploadTray } from './UploadTray';
+
+const NAV: { to: string; key: Key; icon: LucideIcon }[] = [
+  { to: '/', key: 'myDrive', icon: HardDrive },
+  { to: '/view/shared', key: 'sharedWithMe', icon: Users },
+  { to: '/view/recent', key: 'recent', icon: Clock },
+  { to: '/view/starred', key: 'starred', icon: Star },
+  { to: '/links', key: 'links', icon: Link2 },
+  { to: '/view/trash', key: 'trash', icon: Trash2 },
+];
+const THEMES: { id: Theme; key: Key; icon: LucideIcon }[] = [
+  { id: 'light', key: 'themeLight', icon: Sun },
+  { id: 'dark', key: 'themeDark', icon: Moon },
+  { id: 'system', key: 'themeSystem', icon: Monitor },
+];
+
+export const themeMenu = (now: Theme) => THEMES.map((x) => ({ label: t(x.key), icon: x.icon, checked: now === x.id, run: () => setTheme(x.id) }));
+
+/** The folder on screen, if the user can add things to it; otherwise their own root. */
+function useTarget(): { id: string | null; name: string } {
+  const m = /^\/folder\/([\w-]+)/.exec(useLocation().pathname);
+  const list = m && queryClient.getQueryData<Listing>(['nodes', m[1]]);
+  return list && list.role !== 'viewer' ? { id: m[1], name: list.folder!.name } : { id: null, name: t('myDrive') };
+}
+
+export function Shell({ me, appName, children }: { me: Me; appName: string; children: ReactNode }) {
+  const [drawer, setDrawer] = useState(false);
+  const [dropping, setDropping] = useState(false);
+  const theme = useTheme();
+  const target = useTarget();
+  const loc = useLocation();
+  const files = useRef<HTMLInputElement>(null);
+  const folder = useRef<HTMLInputElement>(null);
+  const destination = useRef<string | null>(null);
+
+  useEffect(() => setDrawer(false), [loc]);
+
+  // Files can be dropped anywhere in the window.
+  useEffect(() => {
+    let depth = 0;
+    const external = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files') && !isInternalDrag();
+    const blocked = () => !!document.querySelector('dialog[open]');
+    const enter = (e: DragEvent) => external(e) && ++depth && !blocked() && setDropping(true);
+    const leave = (e: DragEvent) => external(e) && --depth <= 0 && ((depth = 0), setDropping(false));
+    const over = (e: DragEvent) => external(e) && e.preventDefault();
+    const drop = (e: DragEvent) => {
+      if (!external(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDropping(false);
+      if (!blocked()) void readDrop(e.dataTransfer!).then((p) => beginUpload(p, target.id, me));
+    };
+    addEventListener('dragenter', enter);
+    addEventListener('dragleave', leave);
+    addEventListener('dragover', over);
+    addEventListener('drop', drop);
+    return () => {
+      removeEventListener('dragenter', enter);
+      removeEventListener('dragleave', leave);
+      removeEventListener('dragover', over);
+      removeEventListener('drop', drop);
+    };
+  }, [target.id, me]);
+
+  const pick = (input: HTMLInputElement) => {
+    destination.current = target.id;
+    input.click();
+  };
+  const onPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files?.length) void beginUpload(readInput(e.target.files), destination.current, me);
+    e.target.value = '';
+  };
+
+  const newMenu = (el: Element) =>
+    openMenu(
+      el,
+      [
+        { label: t('uploadFiles'), icon: Upload, run: () => pick(files.current!) },
+        { label: t('uploadFolder'), icon: FolderUp, run: () => pick(folder.current!) },
+        'line',
+        { label: t('newFolder'), icon: FolderPlus, run: () => newFolder(target.id) },
+        { label: t('newTextFile'), icon: FilePlus2, run: () => newTextFile(target.id, me) },
+      ],
+      'left',
+    );
+
+  const saveTo = (kind: StorageKind) => {
+    queryClient.setQueryData<Me>(['me'], { ...me, defaultStorage: kind });
+    void attempt(() => api('PATCH', '/api/me', { defaultStorage: kind }));
+  };
+
+  return (
+    <div className={`shell${drawer ? ' drawer-open' : ''}`}>
+      <input ref={files} type="file" multiple hidden onChange={onPicked} data-testid="files" />
+      <input ref={folder} type="file" hidden onChange={onPicked} {...{ webkitdirectory: '' }} />
+
+      <aside className="side">
+        <div className="side-brand">
+          <Logo size={34} />
+          <span>{appName}</span>
+          <IconButton icon={X} label={t('close')} className="drawer-close" onClick={() => setDrawer(false)} />
+        </div>
+        <button className="new-btn" onClick={(e) => newMenu(e.currentTarget)} aria-haspopup="menu">
+          <Plus size={20} strokeWidth={2.4} />{t('newItem')}
+        </button>
+        {me.telegram && (
+          <div className="save-to">
+            <span>{t('saveTo')}</span>
+            <Segments
+              label={t('saveTo')}
+              value={me.defaultStorage}
+              onChange={saveTo}
+              options={[
+                { id: 'local', label: t('local'), icon: HardDrive, tone: 'local' },
+                { id: 'telegram', label: t('telegram'), icon: Send, tone: 'telegram' },
+              ]}
+            />
+          </div>
+        )}
+        <nav>
+          {NAV.map((n) => (
+            <NavLink
+              key={n.to}
+              to={n.to}
+              end
+              className={({ isActive }) => (isActive || (n.to === '/' && loc.pathname.startsWith('/folder/')) ? 'is-active' : '')}
+              onDragOver={(e) => {
+                if (isInternalDrag() && (n.to === '/' || n.to === '/view/trash')) {
+                  e.preventDefault();
+                  e.currentTarget.classList.add('is-drop');
+                }
+              }}
+              onDragLeave={(e) => e.currentTarget.classList.remove('is-drop')}
+              onDrop={(e) => {
+                e.currentTarget.classList.remove('is-drop');
+                const ids = dragIds();
+                if (!ids.length) return;
+                e.preventDefault();
+                const trash = n.to !== '/';
+                void attempt(async () => {
+                  await act(trash ? 'trash' : 'move', ids, trash ? {} : { parentId: null });
+                  toast(t(trash ? 'trashedN' : 'movedN', { n: ids.length }));
+                  await refresh();
+                });
+              }}
+            >
+              <n.icon size={19} />{t(n.key)}
+            </NavLink>
+          ))}
+        </nav>
+        <StorageGauge me={me} />
+      </aside>
+      <div className="scrim" onClick={() => setDrawer(false)} />
+
+      <div className="main">
+        <header className="top">
+          <IconButton icon={Menu} label={t('menu')} className="drawer-toggle" onClick={() => setDrawer(true)} />
+          <SearchBox />
+          <button className="lang-btn" onClick={() => setLang(getLang() === 'vi' ? 'en' : 'vi')} title={t('language')} aria-label={`${t('language')}: ${getLang() === 'vi' ? 'Tiếng Việt' : 'English'}`}>
+            <Languages size={18} />{getLang().toUpperCase()}
+          </button>
+          <IconButton
+            icon={THEMES.find((x) => x.id === theme)!.icon}
+            label={t('theme')}
+            onClick={(e) => openMenu(e.currentTarget, themeMenu(theme))}
+          />
+          <UserMenu me={me} />
+        </header>
+        {children}
+      </div>
+
+      {dropping && (
+        <div className="drop-veil">
+          <div><Upload size={34} /><strong>{t('dropHere', { name: target.name })}</strong></div>
+        </div>
+      )}
+      <UploadTray />
+    </div>
+  );
+}
+
+function SearchBox() {
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [params] = useSearchParams();
+  const urlQ = loc.pathname === '/search' ? (params.get('q') ?? '') : '';
+  const [q, setQ] = useState(urlQ);
+  const ref = useRef<HTMLInputElement>(null);
+  const timer = useRef(0);
+  useEffect(() => {
+    if (document.activeElement !== ref.current) setQ(urlQ);
+  }, [urlQ]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === '/' && !(e.target as Element).closest('input,textarea,select,dialog')) {
+        e.preventDefault();
+        ref.current?.focus();
+      }
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
+  const go = (value: string) => {
+    const type = params.get('type');
+    const search = new URLSearchParams({ q: value.trim(), ...(type ? { type } : {}) });
+    void nav(`/search?${search}`, { replace: loc.pathname === '/search' });
+  };
+  return (
+    <form
+      className="search"
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        clearTimeout(timer.current);
+        go(q);
+      }}
+    >
+      <Search size={18} />
+      <input
+        ref={ref}
+        type="search"
+        value={q}
+        placeholder={t('search')}
+        aria-label={t('search')}
+        onChange={(e) => {
+          const v = e.target.value;
+          setQ(v);
+          clearTimeout(timer.current);
+          if (v.trim()) timer.current = window.setTimeout(() => go(v), 300);
+        }}
+      />
+      <kbd>/</kbd>
+    </form>
+  );
+}
+
+function UserMenu({ me }: { me: Me }) {
+  const nav = useNavigate();
+  return (
+    <button
+      className="avatar"
+      aria-haspopup="menu"
+      aria-label={me.name}
+      title={me.name}
+      onClick={(e) =>
+        openMenu(e.currentTarget, [
+          { heading: `${me.name} · @${me.username}` },
+          { label: t('settings'), icon: UserRound, run: () => void nav('/account') },
+          ...(me.role === 'admin' ? [{ label: t('admin'), icon: ShieldCheck, run: () => void nav('/admin') }] : []),
+          'line',
+          {
+            label: t('signOut'),
+            icon: LogOut,
+            run: () => void attempt(async () => {
+              await api('POST', '/api/logout');
+              location.assign('/');
+            }),
+          },
+        ])
+      }
+    >
+      {me.name.trim().split(/\s+/).at(-1)![0].toUpperCase()}
+    </button>
+  );
+}
+
+/** Two tanks: what sits on the server disk and what sits on Telegram. */
+function StorageGauge({ me }: { me: Me }) {
+  const { local, telegram } = me.usage;
+  const limit = me.quota || (me.disk ? local + me.disk.free : 0);
+  const pct = limit ? Math.min(100, (local / limit) * 100) : 0;
+  return (
+    <div className="gauge">
+      <div className="gauge-row" data-tone="local">
+        <span><HardDrive size={14} />{t('local')}</span>
+        <span>{limit ? t('usedOf', { used: bytes(local), total: bytes(limit) }) : bytes(local)}</span>
+      </div>
+      <div className="meter" role="meter" aria-label={t('local')} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+        <i style={{ width: `${local ? Math.max(1.5, pct) : 0}%` }} data-full={pct > 90 || undefined} />
+      </div>
+      {(me.telegram || telegram > 0) && (
+        <div className="gauge-row" data-tone="telegram">
+          <span><Send size={14} />{t('telegram')}</span>
+          <span>{bytes(telegram)}</span>
+        </div>
+      )}
+    </div>
+  );
+}

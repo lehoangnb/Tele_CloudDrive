@@ -1,0 +1,61 @@
+import path from 'node:path';
+
+export interface Config {
+  host: string;
+  port: number;
+  dataDir: string;
+  webDir: string;
+  trustProxy: boolean;
+  /** Bytes the browser sends per upload request. Must stay below any proxy body limit. */
+  uploadChunk: number;
+  /** Bytes per Telegram message. Bots can only download files up to 20 MB. */
+  tgChunk: number;
+  /** Disk budget for decrypted Telegram chunks kept for streaming. */
+  cacheBytes: number;
+  /** Free disk space that uploads may never eat into. */
+  reserveBytes: number;
+  admin: { username: string; password: string } | null;
+  defaults: Record<string, string>;
+  version: string;
+  logLevel: string;
+}
+
+const MB = 1024 * 1024;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const num = (key: string, fallback: number) => {
+    const raw = env[key];
+    if (raw === undefined || raw === '') return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) throw new Error(`${key} must be a non-negative number, got "${raw}"`);
+    return n;
+  };
+  const defaults: Record<string, string> = {};
+  const seed = (key: string, envKey: string) => {
+    if (env[envKey]) defaults[key] = env[envKey]!;
+  };
+  seed('app_name', 'APP_NAME');
+  seed('tg_token', 'TELEGRAM_BOT_TOKEN');
+  seed('tg_chat_id', 'TELEGRAM_CHAT_ID');
+  seed('tg_api_base', 'TELEGRAM_API_BASE');
+  seed('tg_proxy', 'TELEGRAM_PROXY');
+
+  return {
+    host: env.HOST || '0.0.0.0',
+    port: num('PORT', 8080),
+    dataDir: path.resolve(env.DATA_DIR || 'data'),
+    webDir: path.resolve(env.WEB_DIR || path.join(path.dirname(process.argv[1] || '.'), 'web')),
+    trustProxy: ['1', 'true', 'yes'].includes((env.TRUST_PROXY || '').toLowerCase()),
+    uploadChunk: Math.max(1, num('UPLOAD_CHUNK_MB', 8)) * MB,
+    tgChunk: 19 * MB,
+    cacheBytes: num('TELEGRAM_CACHE_MB', 1024) * MB,
+    reserveBytes: num('DISK_RESERVE_MB', 512) * MB,
+    admin:
+      env.ADMIN_USERNAME && env.ADMIN_PASSWORD
+        ? { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD }
+        : null,
+    defaults,
+    version: process.env.APP_VERSION || 'dev',
+    logLevel: env.LOG_LEVEL || 'info',
+  };
+}

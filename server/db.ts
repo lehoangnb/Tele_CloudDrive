@@ -1,0 +1,248 @@
+import { renameSync, rmSync } from 'node:fs';
+import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
+
+const MIGRATIONS = [
+  `
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+  CREATE TABLE users (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin','user')),
+    quota INTEGER NOT NULL DEFAULT 0,
+    default_storage TEXT NOT NULL DEFAULT 'local',
+    disabled INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE sessions (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ip TEXT NOT NULL,
+    user_agent TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    seen_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE blobs (
+    id TEXT PRIMARY KEY,
+    size INTEGER NOT NULL,
+    storage TEXT NOT NULL CHECK (storage IN ('local','telegram')),
+    target TEXT CHECK (target IN ('local','telegram')),
+    has_thumb INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX blobs_target ON blobs(target, next_attempt_at) WHERE target IS NOT NULL;
+
+  CREATE TABLE blob_chunks (
+    blob_id TEXT NOT NULL REFERENCES blobs(id) ON DELETE CASCADE,
+    idx INTEGER NOT NULL,
+    offset INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    chat_id TEXT NOT NULL,
+    message_id INTEGER NOT NULL,
+    file_id TEXT NOT NULL,
+    key BLOB,
+    PRIMARY KEY (blob_id, idx)
+  ) WITHOUT ROWID;
+
+  CREATE TABLE tg_deletions (
+    id INTEGER PRIMARY KEY,
+    chat_id TEXT NOT NULL,
+    message_id INTEGER NOT NULL,
+    due_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE nodes (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES users(id),
+    parent_id TEXT,
+    type TEXT NOT NULL CHECK (type IN ('folder','file')),
+    name TEXT NOT NULL,
+    search_name TEXT NOT NULL,
+    mime TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL DEFAULT 0,
+    blob_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    trashed_at INTEGER,
+    trash_root TEXT
+  );
+  CREATE INDEX nodes_parent ON nodes(parent_id, name);
+  CREATE INDEX nodes_owner ON nodes(owner_id, parent_id);
+  CREATE INDEX nodes_recent ON nodes(owner_id, type, updated_at);
+  CREATE INDEX nodes_blob ON nodes(blob_id);
+  CREATE INDEX nodes_trash ON nodes(trash_root) WHERE trash_root IS NOT NULL;
+
+  CREATE TABLE versions (
+    id TEXT PRIMARY KEY,
+    node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    blob_id TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX versions_node ON versions(node_id, created_at);
+  CREATE INDEX versions_blob ON versions(blob_id);
+
+  CREATE TABLE stars (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, node_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX stars_node ON stars(node_id);
+
+  CREATE TABLE shares (
+    node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('viewer','editor')),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (node_id, user_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX shares_user ON shares(user_id);
+
+  CREATE TABLE links (
+    id TEXT PRIMARY KEY,
+    token TEXT NOT NULL UNIQUE,
+    node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    password_hash TEXT,
+    expires_at INTEGER,
+    max_downloads INTEGER,
+    downloads INTEGER NOT NULL DEFAULT 0,
+    views INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX links_node ON links(node_id);
+
+  CREATE TABLE uploads (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    parent_id TEXT,
+    replace_id TEXT,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    received INTEGER NOT NULL DEFAULT 0,
+    storage TEXT NOT NULL,
+    conflict TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE activity (
+    id INTEGER PRIMARY KEY,
+    node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    user_name TEXT NOT NULL,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX activity_node ON activity(node_id, id);
+  `,
+];
+
+export class Db {
+  raw!: DatabaseSync;
+  private file: string;
+  private cache = new Map<string, StatementSync>();
+  private depth = 0;
+  private pending: (() => void)[] = [];
+
+  constructor(file: string) {
+    this.file = file;
+    this.open();
+  }
+
+  private open() {
+    this.raw = new DatabaseSync(this.file);
+    try {
+      this.migrate();
+    } catch (e) {
+      this.raw.close();
+      throw e;
+    }
+  }
+
+  private migrate() {
+    this.raw.exec(
+      'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;',
+    );
+    const { user_version } = this.raw.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (user_version > MIGRATIONS.length) {
+      throw new Error('This database was created by a newer version of CloudDrive.');
+    }
+    for (let v = user_version; v < MIGRATIONS.length; v++) {
+      this.tx(() => {
+        this.raw.exec(MIGRATIONS[v]);
+        this.raw.exec(`PRAGMA user_version=${v + 1}`);
+      });
+    }
+  }
+
+  private stmt(sql: string): StatementSync {
+    let s = this.cache.get(sql);
+    if (!s) this.cache.set(sql, (s = this.raw.prepare(sql)));
+    return s;
+  }
+
+  get<T>(sql: string, ...params: SQLInputValue[]): T | undefined {
+    return this.stmt(sql).get(...params) as T | undefined;
+  }
+
+  all<T>(sql: string, ...params: SQLInputValue[]): T[] {
+    return this.stmt(sql).all(...params) as T[];
+  }
+
+  run(sql: string, ...params: SQLInputValue[]): number {
+    return Number(this.stmt(sql).run(...params).changes);
+  }
+
+  /** Runs `fn` atomically. `fn` must be synchronous; nested calls join the outer transaction. */
+  tx<T>(fn: () => T): T {
+    if (this.depth > 0) return fn();
+    this.raw.exec('BEGIN IMMEDIATE');
+    this.depth++;
+    try {
+      const out = fn();
+      this.raw.exec('COMMIT');
+      this.depth--;
+      for (const job of this.pending.splice(0)) job();
+      return out;
+    } catch (e) {
+      if (this.raw.isTransaction) {
+        this.depth--;
+        this.pending.length = 0;
+        this.raw.exec('ROLLBACK');
+      }
+      throw e;
+    }
+  }
+
+  /** Defers an irreversible side effect (deleting files) until the transaction is safely committed. */
+  afterCommit(job: () => void) {
+    if (this.depth > 0) this.pending.push(job);
+    else job();
+  }
+
+  /** Swaps the database file for `other` in one synchronous step, so no request sees it half done. */
+  replaceWith(other: string) {
+    this.close();
+    try {
+      for (const suffix of ['-wal', '-shm']) rmSync(this.file + suffix, { force: true });
+      renameSync(other, this.file);
+    } finally {
+      this.open();
+    }
+  }
+
+  close() {
+    this.cache.clear();
+    this.raw.close();
+  }
+}

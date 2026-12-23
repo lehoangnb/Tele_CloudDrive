@@ -1,0 +1,102 @@
+# CloudDrive
+
+Kho tệp cá nhân kiểu Google Drive / Dropbox, chạy trên máy chủ Linux của bạn. Tệp nằm trên ổ đĩa máy chủ hoặc được mã hoá rồi gửi lên Telegram. Giao diện Việt / Anh, sáng / tối, dùng được trên điện thoại. ([English](README.en.md))
+
+## Tính năng
+
+- **Tệp và thư mục**: kéo thả cả thư mục, tải lên tệp lớn theo từng phần và tự nối lại khi rớt mạng, tải xuống nhiều mục dạng ZIP, di chuyển, sao chép, đổi tên, gắn sao, gần đây, thùng rác, lịch sử phiên bản.
+- **Tìm kiếm** không cần gõ dấu: `bao cao` tìm ra `Báo cáo`.
+- **Xem trước** ảnh, video, nhạc, PDF, văn bản, Word, Excel, PowerPoint; sửa tệp văn bản ngay trên web. Tệp Office được hiển thị ngay trong trình duyệt, không gửi đi đâu. Định dạng cũ `.doc` và `.ppt` chưa xem trước được.
+- **Chia sẻ** với người dùng khác (xem / chỉnh sửa) hoặc bằng link công khai có mật khẩu, ngày hết hạn, giới hạn lượt tải.
+- **Telegram làm nơi lưu trữ**: chọn cho từng tệp, thư mục hoặc mặc định; chuyển qua lại với máy chủ bất cứ lúc nào.
+- **Quản trị**: người dùng, dung lượng từng người, hàng đợi chuyển tệp, cài đặt chung, sao lưu và khôi phục.
+
+## Cài đặt
+
+### Cách 1: Docker
+
+Cần Docker Compose 2.24 trở lên.
+
+```bash
+cp .env.example .env      # sửa cổng, nơi lưu tệp... nếu cần
+docker compose up -d --build
+```
+
+### Cách 2: cài trực tiếp
+
+Cần systemd và CPU x86_64 hoặc arm64. Script tự tải Node.js riêng nếu máy chưa có bản phù hợp.
+
+```bash
+sudo bash install.sh
+# hoặc chọn cổng và nơi lưu tệp
+sudo PORT=9000 DATA_DIR=/mnt/hdd/clouddrive bash install.sh
+```
+
+Mở `http://<ip-máy-chủ>:8080` và tạo tài khoản quản trị. **Làm ngay sau khi cài**: ai mở trang trước sẽ tạo được tài khoản này. Muốn chắc chắn, đặt sẵn `ADMIN_USERNAME` và `ADMIN_PASSWORD` (ít nhất 8 ký tự).
+
+| | Docker | Cài trực tiếp |
+|---|---|---|
+| Cài đặt | `.env` | `/etc/clouddrive.env` |
+| Tệp và cơ sở dữ liệu | `./data` | `/var/lib/clouddrive` |
+| Nhật ký | `docker compose logs -f` | `journalctl -u clouddrive -f` |
+| Cập nhật | `git pull && docker compose up -d --build` | `git pull && sudo bash install.sh` |
+| Quên mật khẩu | `docker exec clouddrive clouddrive reset-password <tên>` | `sudo clouddrive reset-password <tên>` |
+| Gỡ (giữ dữ liệu) | `docker compose down` | `sudo bash install.sh --uninstall` |
+
+## Tên miền và HTTPS
+
+Nên dùng HTTPS khi mở ra Internet. Với Docker, trỏ tên miền về máy chủ rồi thêm vào `.env`:
+
+```ini
+DOMAIN=drive.example.com
+BIND=127.0.0.1
+TRUST_PROXY=1
+```
+
+```bash
+docker compose --profile https up -d
+```
+
+Nếu đã có reverse proxy, chỉ cần đặt `TRUST_PROXY=1` rồi trỏ proxy về cổng của CloudDrive. Proxy phải gửi `X-Forwarded-For` và `X-Forwarded-Proto`, và cho phép mỗi yêu cầu ít nhất 10 MB. Mẫu cho nginx: [deploy/nginx.conf](deploy/nginx.conf). Chỉ bật `TRUST_PROXY=1` khi có proxy đứng trước và cổng của CloudDrive không mở thẳng ra ngoài.
+
+## Kết nối Telegram
+
+Vào **Quản trị → Telegram** và làm theo ba bước trên màn hình: tạo bot bằng @BotFather, thêm bot làm quản trị viên của một kênh riêng tư (quyền Đăng tin và Xoá tin nhắn), bấm **Dò kênh**. CloudDrive gửi thử rồi tải lại một tệp nhỏ trước khi lưu cấu hình.
+
+- **Máy chủ không vào được Telegram** (một số nhà mạng chặn): mở phần *Kết nối mạng* và nhập proxy `http://` hoặc `socks5://`, hoặc địa chỉ Bot API riêng.
+- **Cách hoạt động**: tệp lên máy chủ trước, sau đó được chuyển sang Telegram trong nền thành từng phần 19 MB (bot chỉ tải về được tệp dưới 20 MB) rồi xoá khỏi ổ đĩa. Ổ đĩa vì vậy cần đủ chỗ trống tạm thời.
+- **Tốc độ**: Telegram giới hạn số tin mỗi phút, nên tệp rất lớn sẽ mất thời gian. Gặp giới hạn hay lỗi mạng, CloudDrive tự đợi và làm tiếp từ phần dang dở.
+- **Không đổi sang bot khác** khi còn tệp trên Telegram: mã tệp chỉ dùng được với bot đã gửi nó. Tạo lại token cho cùng một bot thì không sao.
+- Telegram không cam kết đây là dịch vụ lưu trữ. Đừng để bản duy nhất của dữ liệu quan trọng ở đó.
+
+## Sao lưu
+
+Có hai phần cần giữ:
+
+1. **Cấu hình và cơ sở dữ liệu**: vào **Quản trị → Sao lưu** để tải về một tệp `.cdbackup`, nên đặt mật khẩu cho tệp. Tệp gồm cài đặt, tài khoản, cây thư mục, link chia sẻ, kết nối Telegram và khoá giải mã. **Mất phần này là mất các tệp trên Telegram**, dù tin nhắn vẫn còn trong kênh.
+2. **Nội dung tệp trên ổ đĩa**: thư mục `blobs` (và `thumbs`) trong thư mục dữ liệu, sao chép bằng rsync hoặc công cụ bạn quen dùng.
+
+**Khôi phục** cũng ở trang đó. Bản hiện tại được giữ lại trong `backups/` của thư mục dữ liệu trước khi thay. Chuyển sang máy chủ mới: cài CloudDrive, chép `blobs` và `thumbs` sang, tạo tài khoản quản trị tạm, rồi khôi phục. Tệp nằm trên Telegram dùng lại được ngay.
+
+Sao lưu tự động bằng cron:
+
+```bash
+sudo clouddrive backup-db /root/clouddrive-$(date +%F).db                        # cài trực tiếp
+docker exec clouddrive clouddrive backup-db /data/backup-$(date +%F).db          # Docker
+```
+
+Tệp `.db` này không có mật khẩu; trang Sao lưu trên web cũng khôi phục được từ nó.
+
+## Phát triển
+
+```bash
+npm ci
+npm run dev:server      # API ở cổng 8080
+npm run dev:web         # giao diện ở http://localhost:5173
+npm test                # có Telegram giả lập, không cần bot thật
+npm run typecheck && npm run build
+```
+
+`node test/fake-telegram.ts` mở Telegram giả lập ở `http://127.0.0.1:8099`; dùng địa chỉ này làm Bot API, ID kênh `-1001` và token bất kỳ đúng dạng `12345:` kèm ít nhất 20 ký tự.
+
+Máy chủ: Node.js, Fastify, SQLite có sẵn trong Node (`server/`). Giao diện: React, Vite (`web/`). Bản build là một tệp `dist/server.cjs` cùng `dist/web`, không cần `node_modules`. Thư mục `vendor/` chứa SheetJS vì bản mới nhất không phát hành trên npm.

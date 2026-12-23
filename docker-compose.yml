@@ -1,0 +1,36 @@
+services:
+  clouddrive:
+    build: .
+    image: clouddrive:latest
+    container_name: clouddrive
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # The container always listens on 8080 with data in /data; change the host side below instead.
+      HOST: 0.0.0.0
+      PORT: 8080
+      DATA_DIR: /data
+    ports:
+      - "${BIND:-0.0.0.0}:${PORT:-8080}:8080"
+    volumes:
+      - "${DATA_PATH:-./data}:/data"
+
+  # Automatic HTTPS: set DOMAIN, BIND=127.0.0.1 and TRUST_PROXY=1 in .env, then
+  #   docker compose --profile https up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    depends_on: [clouddrive]
+    command: caddy reverse-proxy --from "${DOMAIN:-localhost}" --to clouddrive:8080
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy:/data
+
+volumes:
+  caddy:

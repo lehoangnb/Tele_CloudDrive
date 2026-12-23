@@ -1,0 +1,1 @@
+{ "name": "CloudDrive", "short_name": "CloudDrive", "start_url": "/", "display": "standalone", "background_color": "#151d2e", "theme_color": "#151d2e", "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }

@@ -1,0 +1,139 @@
+import { act, api, refresh, type Item, type Me } from './api';
+import { t } from './i18n';
+import { attempt, choose, promptFor, toast } from './ui';
+import { addUploads, type Pick } from './uploads';
+
+// ---- dragging items inside the app ----
+
+let dragging: string[] = [];
+export const setDrag = (ids: string[]) => void (dragging = ids);
+export const dragIds = () => dragging;
+export const isInternalDrag = () => dragging.length > 0;
+
+// ---- uploads ----
+
+export async function beginUpload(picks: Pick[], parentId: string | null, me: Me) {
+  if (!picks.length) return;
+  await attempt(async () => {
+    const top = picks.filter((p) => !p.path.length).map((p) => p.file.name);
+    const existing = new Set<string>();
+    for (let i = 0; i < top.length; i += 2000) {
+      const r = await api<{ existing: string[] }>('POST', '/api/uploads/check', { parentId, names: top.slice(i, i + 2000) });
+      r.existing.forEach((n) => existing.add(n));
+    }
+    let conflict: 'rename' | 'replace' = 'rename';
+    if (existing.size) {
+      const answer = await choose({
+        title: t('conflictTitle', { n: existing.size }),
+        text: `${[...existing].slice(0, 4).join(', ')}${existing.size > 4 ? '…' : ''}\n${t('conflictText')}`,
+        choices: [
+          { id: 'replace', label: t('replace'), kind: 'primary' },
+          { id: 'rename', label: t('keepBoth') },
+          { id: 'skip', label: t('skip') },
+        ],
+      });
+      if (!answer) return;
+      if (answer === 'skip') picks = picks.filter((p) => p.path.length || !existing.has(p.file.name));
+      else conflict = answer as typeof conflict;
+    }
+    if (picks.length) addUploads(picks, { parentId, storage: me.defaultStorage, conflict });
+  });
+}
+
+export function uploadVersion(item: Item, me: Me) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.onchange = () => {
+    if (input.files?.[0]) {
+      addUploads([{ file: input.files[0], path: [] }], {
+        parentId: item.parentId,
+        replaceId: item.id,
+        storage: item.target ?? item.storage ?? me.defaultStorage,
+        conflict: 'replace',
+      });
+    }
+  };
+  input.click();
+}
+
+/** Saves text as a new file, or as a new version of `replaceId`. */
+export async function saveText(name: string, text: string, o: { parentId: string | null; replaceId?: string; storage: string }): Promise<Item> {
+  const blob = new Blob([text]);
+  const up = await api<{ id: string }>('POST', '/api/uploads', {
+    name, size: blob.size, parentId: o.parentId, replaceId: o.replaceId ?? null, storage: o.storage, conflict: 'rename',
+  });
+  if (blob.size) await api('PUT', `/api/uploads/${up.id}?offset=0`, blob);
+  return api<Item>('POST', `/api/uploads/${up.id}/finish`);
+}
+
+// ---- creating and organising ----
+
+export const newFolder = (parentId: string | null) =>
+  promptFor({
+    title: t('newFolder'),
+    label: t('folderName'),
+    value: '',
+    action: t('create'),
+    submit: async (name) => {
+      await api('POST', '/api/folders', { parentId, name });
+      await refresh();
+    },
+  });
+
+export const newTextFile = (parentId: string | null, me: Me) =>
+  promptFor({
+    title: t('newTextFile'),
+    label: t('fileName'),
+    value: t('untitled'),
+    selectBase: true,
+    action: t('create'),
+    submit: async (name) => {
+      await saveText(name, '', { parentId, storage: me.defaultStorage });
+      await refresh();
+    },
+  });
+
+export const renameItem = (item: Item) =>
+  promptFor({
+    title: t('rename'),
+    label: t('name'),
+    value: item.name,
+    selectBase: item.type === 'file',
+    action: t('save'),
+    submit: async (name) => {
+      await api('PATCH', `/api/nodes/${item.id}`, { name });
+      await refresh();
+    },
+  });
+
+export const starItems = (items: Item[], starred: boolean) =>
+  attempt(async () => {
+    await Promise.all(items.map((i) => api('PUT', `/api/nodes/${i.id}/star`, { starred })));
+    await refresh();
+  });
+
+export const trashItems = (items: Item[]) =>
+  attempt(async () => {
+    const ids = items.map((i) => i.id);
+    await act('trash', ids);
+    // Only the owner can bring things back, so only they are offered an undo.
+    const undo = items.every((i) => i.role === 'owner')
+      ? { label: t('undo'), run: () => void attempt(async () => (await act('restore', ids), refresh())) }
+      : undefined;
+    toast(t('trashedN', { n: ids.length }), { action: undo });
+    await refresh();
+  });
+
+export const moveInto = (ids: string[], parentId: string | null) =>
+  attempt(async () => {
+    await act('move', ids, { parentId });
+    toast(t('movedN', { n: ids.length }));
+    await refresh();
+  });
+
+export const changeStorage = (items: Item[], storage: 'local' | 'telegram') =>
+  attempt(async () => {
+    const { changed } = await act('storage', items.map((i) => i.id), { storage });
+    toast(changed ? t('storageQueued', { n: changed }) : t('storageNothing'));
+    await refresh();
+  });
