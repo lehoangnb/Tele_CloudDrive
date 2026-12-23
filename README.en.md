@@ -4,12 +4,16 @@ A self-hosted drive in the spirit of Google Drive and Dropbox. Files live on you
 
 ## Install
 
-**Docker** (Compose 2.24+)
+**Docker**
+
+The server runs a ready-made image from a private registry. On Windows, `docker-push.ps1` builds it and pushes the single tag `192.168.0.220:5999/clouddrive:release`. Copy [docker-compose.yml](docker-compose.yml) to the server, set the admin password, port and data folder in it, then run:
 
 ```bash
-cp .env.example .env
-docker compose up -d --build
+docker login 192.168.0.220:5999
+docker compose up -d
 ```
+
+A registry without HTTPS must be listed under `insecure-registries` in `/etc/docker/daemon.json`. For another registry, change `image` in `docker-compose.yml` and pass `-Registry` to the script.
 
 **Directly on Linux** (systemd, x86_64 or arm64)
 
@@ -35,13 +39,13 @@ Open `http://<server-ip>:8080` and sign in. If you did not set an admin account 
 
 | | Docker | Direct |
 |---|---|---|
-| Settings | `.env` | `/etc/clouddrive.env` |
+| Settings | `docker-compose.yml` | `/etc/clouddrive.env` |
 | Data | `./data` | `/var/lib/clouddrive` |
-| Update | `git pull && docker compose up -d --build` | `git pull && sudo bash install.sh` |
+| Update | `docker compose pull && docker compose up -d` | `git pull && sudo bash install.sh` |
 | Reset a password | `docker exec clouddrive clouddrive reset-password <user>` | `sudo clouddrive reset-password <user>` |
 | Remove, keep data | `docker compose down` | `sudo bash install.sh --uninstall` |
 
-**HTTPS:** set `DOMAIN`, `BIND=127.0.0.1` and `TRUST_PROXY=1` in `.env`, then run `docker compose --profile https up -d`. With your own reverse proxy, set `TRUST_PROXY=1` and point the proxy at CloudDrive's port. It must send `X-Forwarded-For` and `X-Forwarded-Proto` and allow request bodies of at least 10 MB ([nginx example](deploy/nginx.conf)). Set `TRUST_PROXY=1` only behind a proxy.
+**HTTPS:** put a reverse proxy such as nginx in front, set `TRUST_PROXY=1` and point the proxy at CloudDrive's port. With Docker, set it in `docker-compose.yml`, and change the port to `127.0.0.1:8080:8080` if the proxy runs on the same server. It must send `X-Forwarded-For` and `X-Forwarded-Proto` and allow request bodies of at least 10 MB ([nginx example](deploy/nginx.conf)). Set `TRUST_PROXY=1` only behind a proxy.
 
 ## Install as an app (PWA)
 
@@ -53,7 +57,7 @@ To use a folder that already holds files, do **not** make it CloudDrive's data f
 
 | The folder is on | Connection | Address |
 |---|---|---|
-| This same server | SSH | `127.0.0.1`; with Docker, the server's IP |
+| This same server | SSH | `127.0.0.1`; with Docker, the server's IP or `host.docker.internal` |
 | A Linux machine or NAS with SSH | SSH | its IP |
 | Windows, a NAS or a Samba server | Samba (SMB 3) | its IP, with the folder written as `share/folder` |
 

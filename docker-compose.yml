@@ -1,36 +1,35 @@
+# Runs CloudDrive from the image that docker-push.ps1 publishes. The server needs only this file; edit it here.
+#   docker login 192.168.0.220:5999
+#   docker compose up -d                              start, or apply changes made to this file
+#   docker compose pull && docker compose up -d       update
+name: clouddrive
+
 services:
   clouddrive:
-    build: .
-    image: clouddrive:latest
+    image: 192.168.0.220:5999/clouddrive:release
     container_name: clouddrive
     restart: unless-stopped
     init: true
-    env_file:
-      - path: .env
-        required: false
+    ports:
+      # Change the left 8080 for another port. "127.0.0.1:8080:8080" hides it behind a reverse proxy on this server.
+      - "8080:8080"
+    volumes:
+      # Left side: where files live. Must be a folder of its own, because CloudDrive takes over its ownership.
+      # Folders that already hold files belong under Administration > External folders instead.
+      - ./data:/data
     environment:
-      # The container always listens on 8080 with data in /data; change the host side below instead.
-      HOST: 0.0.0.0
-      PORT: 8080
-      DATA_DIR: /data
-    ports:
-      - "${BIND:-0.0.0.0}:${PORT:-8080}:8080"
-    volumes:
-      - "${DATA_PATH:-./data}:/data"
-
-  # Automatic HTTPS: set DOMAIN, BIND=127.0.0.1 and TRUST_PROXY=1 in .env, then
-  #   docker compose --profile https up -d
-  caddy:
-    image: caddy:2-alpine
-    profiles: [https]
-    restart: unless-stopped
-    depends_on: [clouddrive]
-    command: caddy reverse-proxy --from "${DOMAIN:-localhost}" --to clouddrive:8080
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - caddy:/data
-
-volumes:
-  caddy:
+      # First admin account, used only while there are no accounts. If empty, whoever opens the page first creates it.
+      ADMIN_USERNAME: "admin"
+      ADMIN_PASSWORD: "" # at least 8 characters; write $ as $$
+      # Owner of the data folder (see `id -u` and `id -g`)
+      PUID: "1000"
+      PGID: "1000"
+      # "1" only when CloudDrive sits behind a reverse proxy
+      TRUST_PROXY: "0"
+      # Disk space to keep free, size of each upload request, and room for streaming files kept on Telegram (MB)
+      DISK_RESERVE_MB: "512"
+      UPLOAD_CHUNK_MB: "8"
+      TELEGRAM_CACHE_MB: "1024"
+    extra_hosts:
+      # Lets external folders reach this server itself: SSH, address host.docker.internal
+      - "host.docker.internal:host-gateway"

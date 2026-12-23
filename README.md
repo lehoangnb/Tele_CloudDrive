@@ -16,12 +16,21 @@ Kho tệp cá nhân kiểu Google Drive / Dropbox, chạy trên máy chủ Linux
 
 ### Cách 1: Docker
 
-Cần Docker Compose 2.24 trở lên.
+Máy chủ chạy image dựng sẵn từ registry riêng, không build tại chỗ. Trên máy Windows, build và đẩy image lên `192.168.0.220:5999/clouddrive:release`:
+
+```powershell
+docker login 192.168.0.220:5999      # chỉ cần một lần
+powershell -ExecutionPolicy Bypass -File docker-push.ps1
+```
+
+Trên máy chủ, chép [docker-compose.yml](docker-compose.yml) sang, sửa mật khẩu quản trị, cổng và nơi lưu tệp ngay trong đó rồi chạy:
 
 ```bash
-cp .env.example .env      # sửa cổng, nơi lưu tệp... nếu cần
-docker compose up -d --build
+docker login 192.168.0.220:5999
+docker compose up -d
 ```
+
+Registry chạy HTTP thì mỗi máy cần khai báo nó trong `/etc/docker/daemon.json`: `{"insecure-registries": ["192.168.0.220:5999"]}`. Dùng registry khác thì sửa dòng `image` trong `docker-compose.yml` và chạy script với `-Registry`.
 
 ### Cách 2: cài trực tiếp
 
@@ -53,28 +62,16 @@ Mở `http://<ip-máy-chủ>:8080` và đăng nhập. Nếu chưa đặt tài kh
 
 | | Docker | Cài trực tiếp |
 |---|---|---|
-| Cài đặt | `.env` | `/etc/clouddrive.env` |
+| Cài đặt | `docker-compose.yml` | `/etc/clouddrive.env` |
 | Tệp và cơ sở dữ liệu | `./data` | `/var/lib/clouddrive` |
 | Nhật ký | `docker compose logs -f` | `journalctl -u clouddrive -f` |
-| Cập nhật | `git pull && docker compose up -d --build` | `git pull && sudo bash install.sh` |
+| Cập nhật | `docker compose pull && docker compose up -d` | `git pull && sudo bash install.sh` |
 | Quên mật khẩu | `docker exec clouddrive clouddrive reset-password <tên>` | `sudo clouddrive reset-password <tên>` |
 | Gỡ (giữ dữ liệu) | `docker compose down` | `sudo bash install.sh --uninstall` |
 
 ## Tên miền và HTTPS
 
-Nên dùng HTTPS khi mở ra Internet. Với Docker, trỏ tên miền về máy chủ rồi thêm vào `.env`:
-
-```ini
-DOMAIN=drive.example.com
-BIND=127.0.0.1
-TRUST_PROXY=1
-```
-
-```bash
-docker compose --profile https up -d
-```
-
-Nếu đã có reverse proxy, chỉ cần đặt `TRUST_PROXY=1` rồi trỏ proxy về cổng của CloudDrive. Proxy phải gửi `X-Forwarded-For` và `X-Forwarded-Proto`, và cho phép mỗi yêu cầu ít nhất 10 MB. Mẫu cho nginx: [deploy/nginx.conf](deploy/nginx.conf). Chỉ bật `TRUST_PROXY=1` khi có proxy đứng trước và cổng của CloudDrive không mở thẳng ra ngoài.
+Nên dùng HTTPS khi mở ra Internet, bằng một reverse proxy như nginx: đặt `TRUST_PROXY=1` rồi trỏ proxy về cổng của CloudDrive. Với Docker, sửa cả hai trong `docker-compose.yml`; nếu proxy nằm trên cùng máy chủ, đổi cổng thành `127.0.0.1:8080:8080`. Proxy phải gửi `X-Forwarded-For` và `X-Forwarded-Proto`, và cho phép mỗi yêu cầu ít nhất 10 MB. Mẫu cho nginx: [deploy/nginx.conf](deploy/nginx.conf). Chỉ bật `TRUST_PROXY=1` khi có proxy đứng trước và cổng của CloudDrive không mở thẳng ra ngoài.
 
 ## Cài như ứng dụng (PWA)
 
@@ -91,7 +88,7 @@ Muốn dùng thư mục đã có dữ liệu thì **không** đặt nó làm nơ
 
 | Thư mục nằm ở | Kiểu | Địa chỉ |
 |---|---|---|
-| Chính máy chủ này | SSH | `127.0.0.1`; với Docker là IP của máy chủ |
+| Chính máy chủ này | SSH | `127.0.0.1`; với Docker là IP của máy chủ hoặc `host.docker.internal` |
 | Máy Linux, NAS bật SSH | SSH | IP của máy đó |
 | Windows, NAS, máy chủ Samba | Samba (SMB 3) | IP của máy đó, thư mục ghi dạng `tên-chia-sẻ/thư-mục-con` |
 
