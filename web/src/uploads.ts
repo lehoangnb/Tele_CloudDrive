@@ -16,6 +16,8 @@ export interface Task {
   path: string[];
   storage: StorageKind;
   conflict: 'rename' | 'replace';
+  /** Left to the server when undefined. */
+  encrypt?: boolean;
   status: 'queued' | 'uploading' | 'finishing' | 'done' | 'error' | 'cancelled';
   sent: number;
   error: string;
@@ -54,7 +56,7 @@ window.addEventListener('beforeunload', (e) => {
 
 export function addUploads(
   picks: Pick[],
-  o: { parentId: string | null; replaceId?: string; storage: StorageKind; conflict: 'rename' | 'replace' },
+  o: { parentId: string | null; replaceId?: string; storage: StorageKind; conflict: 'rename' | 'replace'; encrypt?: boolean },
 ) {
   if (!tasks.some(active)) tasks = tasks.filter((x) => x.status === 'error');
   for (const p of picks) {
@@ -65,6 +67,7 @@ export function addUploads(
       parentId: o.parentId,
       replaceId: o.replaceId ?? null,
       storage: o.storage,
+      encrypt: o.encrypt,
       // Uploading a folder over an existing one merges them, keeping old copies as versions.
       conflict: p.path.length ? 'replace' : o.conflict,
       status: 'queued',
@@ -182,12 +185,22 @@ async function run(task: Task) {
       size: task.file.size,
       storage: task.storage,
       conflict: task.conflict,
+      encrypt: task.encrypt,
     });
     id = up.id;
     let offset = 0;
+    let best = 0;
     let failures = 0;
-    while (offset < task.file.size && !cancelled()) {
+    let item: Item | undefined;
+    while (!item && !cancelled()) {
+      const complete = offset >= task.file.size;
       try {
+        if (complete) {
+          task.status = 'finishing';
+          emit();
+          item = await finish(id);
+          break;
+        }
         const piece = task.file.slice(offset, offset + up.chunkSize);
         const base = offset;
         const r = await put(`/api/uploads/${id}?offset=${offset}`, piece, task.abort.signal, (n) => {
@@ -195,12 +208,19 @@ async function run(task: Task) {
           emitSoon();
         });
         offset = r.received;
-        failures = 0;
+        // The server may step back to what Telegram has confirmed; only new ground counts as progress.
+        if (offset > best) {
+          best = offset;
+          failures = 0;
+        }
       } catch (e) {
         if (cancelled()) break;
         const f = e as ApiFailure;
-        const temporary = f.status === 0 || f.status >= 502 || f.code === 'wrong_offset' || f.code === 'upload_busy';
-        if (!temporary || ++failures > 8) throw e;
+        const telegram = f.code === 'telegram_error' && f.status >= 502;
+        const temporary = telegram || f.code === 'wrong_offset' || (!complete && (f.status === 0 || f.status >= 502 || f.code === 'upload_busy'));
+        // Telegram being away for some minutes should not cost a large upload everything it has sent.
+        if (!temporary || ++failures > (telegram ? 40 : 8)) throw e;
+        task.status = 'uploading';
         await new Promise((r) => setTimeout(r, Math.min(15_000, 500 * 2 ** failures)));
         // The server knows how much really arrived.
         offset = await api<{ received: number }>('GET', `/api/uploads/${id}`).then((s) => s.received, (err: ApiFailure) => {
@@ -210,10 +230,7 @@ async function run(task: Task) {
       }
       task.sent = offset;
     }
-    if (cancelled()) return;
-    task.status = 'finishing';
-    emit();
-    const item = await finish(id);
+    if (!item) return;
     id = '';
     const thumb = await makeThumb(task.file);
     if (thumb) await api('PUT', `/api/files/${item.id}/thumb`, thumb).catch(() => {});

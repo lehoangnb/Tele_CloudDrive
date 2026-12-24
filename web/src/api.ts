@@ -52,6 +52,8 @@ export interface Me {
   defaultStorage: StorageKind;
   usage: { local: number; telegram: number };
   telegram: boolean;
+  /** Whether files sent to Telegram are encrypted unless the user chooses otherwise. */
+  encrypt: boolean;
   trashDays: number;
   disk: { total: number; free: number } | null;
 }

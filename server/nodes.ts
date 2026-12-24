@@ -504,6 +504,7 @@ export class Nodes {
       );
       storage.dropThumbs(db.all<{ thumb: string }>('SELECT thumb FROM nodes WHERE owner_id=? AND thumb IS NOT NULL', userId).map((r) => r.thumb));
       db.run('DELETE FROM nodes WHERE owner_id=?', userId);
+      this.ctx.uploads.dropAll('user_id=?1 OR owner_id=?1', userId);
       db.run('DELETE FROM users WHERE id=?', userId);
       storage.release(blobs.map((r) => r.b));
     });
@@ -514,13 +515,13 @@ export class Nodes {
   /** Registers an uploaded blob, either as a new file or as the next version of an existing one. */
   addFile(
     user: User,
-    f: { ownerId: string; parentId: string | null; replaceId: string | null; name: string; mime: string; blobId: string; size: number; storage: 'local' | 'telegram'; conflict: string },
+    f: { ownerId: string; parentId: string | null; replaceId: string | null; name: string; mime: string; blobId: string; size: number; storage: 'local' | 'telegram'; conflict: string; direct?: boolean; encrypt?: number | null },
   ): string {
     const { db } = this.ctx;
     return db.tx(() => {
       db.run(
-        "INSERT INTO blobs(id,size,storage,target,created_at) VALUES(?,?,'local',?,?)",
-        f.blobId, f.size, f.storage === 'telegram' && f.size > 0 ? 'telegram' : null, now(),
+        'INSERT INTO blobs(id,size,storage,target,encrypt,created_at) VALUES(?,?,?,?,?,?)',
+        f.blobId, f.size, f.direct ? 'telegram' : 'local', !f.direct && f.storage === 'telegram' && f.size > 0 ? 'telegram' : null, f.encrypt ?? null, now(),
       );
       const existing = f.replaceId
         ? this.row(f.replaceId)

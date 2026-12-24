@@ -235,6 +235,8 @@ export function registerAdmin(parent: FastifyInstance, ctx: Ctx) {
       }
       const result = await telegram.test(o);
       db.tx(() => {
+        // Neither can a new bot finish what the old one started.
+        if (o.token.split(':')[0] !== settings.get('tg_token').split(':')[0]) ctx.uploads.dropAll('direct=1');
         settings.set('tg_token', o.token);
         settings.set('tg_chat_id', o.chatId);
         settings.set('tg_api_base', o.apiBase);
@@ -253,6 +255,7 @@ export function registerAdmin(parent: FastifyInstance, ctx: Ctx) {
         settings.set('tg_chat_id', '');
         settings.set('default_storage', 'local');
         db.run("UPDATE blobs SET target=NULL, last_error=NULL WHERE target='telegram'");
+        ctx.uploads.dropAll('direct=1');
         db.run('DELETE FROM tg_deletions');
       });
       return view();

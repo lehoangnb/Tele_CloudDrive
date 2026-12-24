@@ -2,7 +2,7 @@ import { open, rename, rm, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { Ctx } from './context.ts';
 import type { BlobRow } from './storage.ts';
-import { seal, TelegramError } from './telegram.ts';
+import { pieceName, seal, TelegramError } from './telegram.ts';
 import { now } from './util.ts';
 
 /**
@@ -85,7 +85,7 @@ export class Worker {
 
   private async toTelegram(blob: BlobRow) {
     const { db, storage, telegram, config, settings } = this.ctx;
-    const encrypt = settings.bool('tg_encrypt');
+    const encrypt = storage.encrypted(blob);
     const name = db.get<{ name: string }>('SELECT name FROM nodes WHERE blob_id=? LIMIT 1', blob.id)?.name ?? blob.id;
     const total = Math.ceil(blob.size / config.tgChunk);
     const file = await open(storage.blobPath(blob.id), 'r');
@@ -106,13 +106,8 @@ export class Worker {
           filled += bytesRead;
         }
         const sealed = encrypt ? seal(buf) : null;
-        const label = sealed
-          ? `${blob.id}.${idx}.bin`
-          : total > 1
-            ? `${name}.part${String(idx + 1).padStart(3, '0')}`
-            : name;
         const chatId = settings.get('tg_chat_id');
-        const sent = await telegram.send(sealed?.body ?? buf, label);
+        const sent = await telegram.send(sealed?.body ?? buf, pieceName({ id: blob.id, name }, idx, total, encrypt));
         const accepted = db.tx(() => {
           // A cancel (even one followed by a new request) drops the earlier chunks, so the count must still match.
           const { n } = db.get<{ n: number }>('SELECT COUNT(*) n FROM blob_chunks WHERE blob_id=?', blob.id)!;
@@ -165,7 +160,7 @@ export class Worker {
     await rename(tmp, dest);
     const kept = db.tx(() => {
       const ok = db.run(
-        "UPDATE blobs SET storage='local', target=NULL, attempts=0, last_error=NULL WHERE id=? AND target='local'",
+        "UPDATE blobs SET storage='local', target=NULL, attempts=0, last_error=NULL, encrypt=NULL WHERE id=? AND target='local'",
         blob.id,
       );
       // Downloads already in progress may still read the old messages for a while.

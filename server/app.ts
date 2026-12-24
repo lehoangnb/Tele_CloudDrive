@@ -247,6 +247,7 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
       defaultStorage: settings.telegramReady ? user.default_storage : 'local',
       usage: nodes.usage(user.id),
       telegram: settings.telegramReady,
+      encrypt: settings.bool('tg_encrypt'),
       trashDays: settings.int('trash_days'),
       disk: user.role === 'admin' || !user.quota ? await storage.disk() : null,
     }));
@@ -473,11 +474,12 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
         size: b.size,
         storage: storageKind(b.storage),
         conflict: b.conflict === 'replace' ? 'replace' : 'rename',
+        encrypt: typeof b.encrypt === 'boolean' ? b.encrypt : undefined,
       });
     });
     api.get<P<'id'>>('/api/uploads/:id', async (req) => {
       const u = uploads.get(req.user, req.params.id);
-      return { id: u.id, received: u.received, chunkSize: config.uploadChunk };
+      return { id: u.id, received: uploads.received(u), chunkSize: config.uploadChunk };
     });
     api.put<P<'id'> & Q<'offset'>>('/api/uploads/:id', async (req) =>
       uploads.write(req.user, req.params.id, Number(req.query.offset), req.body as Readable, Number(req.headers['content-length'] ?? 0)),
@@ -580,6 +582,7 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
   app.addHook('onClose', async () => {
     clearInterval(timer);
     external.stop();
+    await uploads.stop();
     await jobs.stop();
     await ctx.worker.stop();
     db.close();

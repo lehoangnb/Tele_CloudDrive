@@ -65,6 +65,11 @@ const S = {
 
   // storage
   saveTo: ['Lưu tệp mới vào', 'Save new files to'],
+  encryptUploads: ['Mã hoá tệp tải lên', 'Encrypt uploads'],
+  encryptUploadsOff: [
+    'Ai vào được kênh Telegram đều đọc được. Tệp trên 19 MB bị chia phần.',
+    'Anyone in the Telegram channel can read them. Files over 19 MB are split.',
+  ],
   local: ['Máy chủ', 'Server'],
   telegram: ['Telegram', 'Telegram'],
   external: ['Thư mục ngoài', 'External folder'],
@@ -301,8 +306,8 @@ const S = {
   tgConnected: ['Đã kết nối', 'Connected'],
   tgNotConnected: ['Chưa kết nối', 'Not connected'],
   tgIntro: [
-    'Tệp được chia nhỏ 19 MB, mã hoá rồi gửi vào một kênh riêng qua bot của bạn. Không giới hạn dung lượng tệp.',
-    'Files are split into 19 MB pieces, encrypted, and sent to a private channel through your own bot. There is no file size limit.',
+    'Tệp được chia nhỏ 19 MB rồi gửi vào một kênh riêng qua bot của bạn. Không giới hạn dung lượng tệp.',
+    'Files are split into 19 MB pieces and sent to a private channel through your own bot. There is no file size limit.',
   ],
   tgStep1: ['Nhắn @BotFather trên Telegram, gửi /newbot và dán token nhận được vào đây.', 'Message @BotFather on Telegram, send /newbot, and paste the token you get here.'],
   tgStep2: [
@@ -319,10 +324,10 @@ const S = {
   tgNetworkText: ['Dùng khi máy chủ không truy cập trực tiếp được Telegram.', 'For servers that cannot reach Telegram directly.'],
   tgProxy: ['Proxy (http:// hoặc socks5://)', 'Proxy (http:// or socks5://)'],
   tgApiBase: ['Địa chỉ Bot API', 'Bot API address'],
-  tgEncrypt: ['Mã hoá tệp trước khi gửi', 'Encrypt files before sending'],
+  tgEncrypt: ['Mã hoá tệp trước khi gửi (mặc định)', 'Encrypt files before sending (default)'],
   tgEncryptHint: [
-    'Khoá nằm trong cơ sở dữ liệu của máy chủ này. Tắt đi nếu muốn mở tệp trực tiếp trong Telegram.',
-    'Keys live in this server’s database. Turn off to open files directly inside Telegram.',
+    'Khoá nằm trong cơ sở dữ liệu của máy chủ này. Tắt đi nếu muốn mở tệp trực tiếp trong Telegram: tệp đến 19 MB mở được ngay, tệp lớn hơn bị chia phần nên phải ghép lại. Chỉ áp dụng cho tệp gửi từ lúc đó, và ai vào được kênh đều đọc được. Mỗi người có thể chọn khác đi khi tải lên.',
+    'Keys live in this server’s database. Turn off to open files directly inside Telegram: files up to 19 MB open right away, larger ones are split and must be joined first. Applies to files sent from then on, and anyone in the channel can read them. Everyone can choose differently when uploading.',
   ],
   tgSave: ['Kiểm tra và lưu', 'Test and save'],
   tgTesting: ['Đang gửi thử một tệp…', 'Sending a test file…'],

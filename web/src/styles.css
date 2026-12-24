@@ -171,6 +171,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .save-to [aria-checked='true'] { background: #33405c; color: #fff; }
 .save-to [aria-checked='true'][data-tone='local'] svg { color: #46c79b; }
 .save-to [aria-checked='true'][data-tone='telegram'] svg { color: #58b2ec; }
+.save-to .check { margin: 10px 4px 0; font-size: 13.5px; }
+.save-to .check small { color: inherit; opacity: .8; }
 .side nav { display: grid; gap: 2px; margin-block: 18px; }
 .side nav a { position: relative; display: flex; align-items: center; gap: 13px; min-height: 41px; padding: 0 12px; border-radius: 9px; font-weight: 500; }
 .side nav a:hover { background: var(--side-hover); color: #fff; }

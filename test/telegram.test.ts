@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { setup, TOKEN } from './helpers.ts';
 
@@ -61,7 +61,8 @@ test('stores encrypted chunks, frees local disk, reads back any range', async ()
 test('failed uploads keep the local copy and resume where they stopped, even after a restart', async () => {
   const data = randomBytes(2000);
   t.tg.state.delayMs = 20;
-  const f = await t.admin.upload('resume.bin', data, { storage: 'telegram' });
+  const f = await t.admin.upload('resume.bin', data);
+  await t.admin.ok('POST', '/api/actions/storage', { ids: [f.id], storage: 'telegram' });
   await t.until(() => t.tg.files.size >= 1, 'first chunk');
   t.tg.state.failNext = 1;
   await t.until(async () => !!(await t.admin.ok('GET', `/api/nodes/${f.id}`)).transferError, 'an error to show');
@@ -79,7 +80,8 @@ test('failed uploads keep the local copy and resume where they stopped, even aft
 test('cancel and re-request during a transfer never loses data', async () => {
   const data = randomBytes(2800);
   t.tg.state.delayMs = 15;
-  const f = await t.admin.upload('flip.bin', data, { storage: 'telegram' });
+  const f = await t.admin.upload('flip.bin', data);
+  await t.admin.ok('POST', '/api/actions/storage', { ids: [f.id], storage: 'telegram' });
   for (let i = 0; i < 6; i++) {
     await new Promise((r) => setTimeout(r, 12));
     await t.admin.ok('POST', '/api/actions/storage', { ids: [f.id], storage: i % 2 ? 'telegram' : 'local' });
@@ -109,4 +111,149 @@ test('without encryption, files keep their name and content in the chat', async 
   assert.equal(last.name, 'readme.txt');
   assert.equal(last.data.toString(), 'plain');
   assert.equal((await t.admin.content(f.id)).body, 'plain');
+
+  const data = randomBytes(1500);
+  const big = await t.admin.upload('film.mkv', data, { storage: 'telegram' });
+  const parts = [...t.tg.files.values()].slice(-3);
+  assert.deepEqual(parts.map((p) => p.name), ['film.mkv.part001', 'film.mkv.part002', 'film.mkv.part003']);
+  assert.deepEqual(Buffer.concat(parts.map((p) => p.data)), data, 'joining the parts gives the file back');
+  assert.deepEqual((await t.admin.content(big.id)).rawPayload, data);
+  await t.connectTelegram();
+});
+
+const begin = (name: string, size: number) => t.admin.ok('POST', '/api/uploads', { name, size, storage: 'telegram' });
+const put = (id: string, data: Buffer, at: number) => t.admin.req('PUT', `/api/uploads/${id}?offset=${at}`, data.subarray(at, at + 1000));
+const received = async (id: string) => (await t.admin.ok('GET', `/api/uploads/${id}`)).received as number;
+const onDisk = () => ['blobs', 'tmp'].flatMap((d) => readdirSync(t.ctx.storage.dir(d), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()));
+const noneLeftOver = (kept: number) => t.until(() => t.tg.files.size === kept, 'messages of dropped uploads to be deleted');
+
+test('large uploads go straight to Telegram, even when they are bigger than the disk', async () => {
+  const data = randomBytes(2500);
+  const before = onDisk().length;
+  t.config.reserveBytes = Number.MAX_SAFE_INTEGER;
+  try {
+    await t.admin.fails('disk_full', 'POST', '/api/uploads', { name: 'small', size: 700, storage: 'telegram' });
+    const u = await begin('huge.bin', data.length);
+    for (let at = 0; at < data.length; at += 1000) {
+      assert.equal((await put(u.id, data, at)).statusCode, 200);
+      assert.equal(onDisk().length, before, 'nothing is written to disk');
+    }
+    const f = await t.admin.ok('POST', `/api/uploads/${u.id}/finish`);
+    assert.equal(f.storage, 'telegram');
+    assert.ok(!f.target);
+    assert.deepEqual((await t.admin.content(f.id)).rawPayload, data);
+  } finally {
+    t.config.reserveBytes = 0;
+  }
+});
+
+test('a large upload survives Telegram errors and a restart without sending pieces twice', async () => {
+  const data = randomBytes(2500);
+  const kept = t.tg.files.size;
+  const u = await begin('bumpy.bin', data.length);
+  assert.equal((await put(u.id, data, 0)).json().received, 1000);
+  await t.until(() => t.tg.files.size === kept + 1, 'the first piece');
+  t.tg.state.failNext = 1;
+  await put(u.id, data, 1000);
+  await t.until(async () => (await received(u.id)) === 700, 'the lost piece to be given up');
+  const refused = await put(u.id, data, 700);
+  assert.equal(refused.statusCode, 502);
+  assert.equal(refused.json().error, 'telegram_error');
+
+  assert.equal((await put(u.id, data, 700)).json().received, 1700);
+  await t.until(() => t.tg.files.size === kept + 2, 'the second piece');
+  await t.restart();
+  assert.equal(await received(u.id), 1400, 'only confirmed pieces survive a restart');
+  await t.admin.fails('wrong_offset', 'POST', `/api/uploads/${u.id}/finish`);
+  await put(u.id, data, 1400);
+  await put(u.id, data, 2400);
+  const f = await t.admin.ok('POST', `/api/uploads/${u.id}/finish`);
+  assert.equal(t.tg.files.size, kept + 4);
+  assert.deepEqual((await t.admin.content(f.id)).rawPayload, data);
+});
+
+test('a failure of the last piece is reported before the upload counts as complete', async () => {
+  const data = randomBytes(1000);
+  const u = await begin('last.bin', data.length);
+  t.tg.state.delayMs = 20;
+  t.tg.state.failNext = 1;
+  assert.equal((await put(u.id, data, 0)).statusCode, 502);
+  t.tg.state.delayMs = 0;
+  assert.equal(await received(u.id), 0);
+  assert.equal((await put(u.id, data, 0)).json().received, 1000);
+  await t.admin.ok('POST', `/api/uploads/${u.id}/finish`);
+});
+
+test('cancelling a large upload removes its messages, also the one still being sent', async () => {
+  const data = randomBytes(2500);
+  const kept = t.tg.files.size;
+  const u = await begin('cancelled.bin', data.length);
+  await put(u.id, data, 0);
+  await t.until(() => t.tg.files.size === kept + 1, 'the first piece');
+  t.tg.state.delayMs = 100;
+  const { sends } = t.tg.state;
+  await put(u.id, data, 1000);
+  await t.until(() => t.tg.state.sends === sends + 1, 'the second piece to be on its way');
+  await t.admin.ok('DELETE', `/api/uploads/${u.id}`);
+  t.tg.state.delayMs = 0;
+  await t.until(() => t.ctx.db.get<{ n: number }>('SELECT COUNT(*) n FROM tg_deletions')!.n === 0, 'the first message to be deleted');
+  await new Promise((r) => setTimeout(r, 150));
+  await noneLeftOver(kept);
+  await t.admin.fails('upload_gone', 'GET', `/api/uploads/${u.id}`);
+});
+
+test('more uploads than there is memory for take turns', async () => {
+  t.tg.state.delayMs = 5;
+  const files = Array.from({ length: 12 }, () => randomBytes(3300));
+  const done = await Promise.all(files.map((d, i) => t.admin.upload(`many-${i}.bin`, d, { storage: 'telegram' })));
+  t.tg.state.delayMs = 0;
+  for (const [i, f] of done.entries()) assert.deepEqual((await t.admin.content(f.id)).rawPayload, files[i]);
+});
+
+test('deleting a user drops the unfinished uploads they had on Telegram', async () => {
+  const kept = t.tg.files.size;
+  const bob = await t.user('bob');
+  const u = await bob.ok('POST', '/api/uploads', { name: 'bob.bin', size: 2500, storage: 'telegram' });
+  await bob.ok('PUT', `/api/uploads/${u.id}?offset=0`, randomBytes(1000));
+  await t.until(() => t.tg.files.size === kept + 1, 'the first piece');
+  await t.admin.ok('DELETE', `/api/admin/users/${bob.id}`);
+  await noneLeftOver(kept);
+});
+
+test('each upload can choose whether it is encrypted, and new versions keep that choice', async () => {
+  const last = () => [...t.tg.files.values()].at(-1)!;
+  assert.equal((await t.admin.ok('GET', '/api/me')).encrypt, true);
+  const small = await t.admin.upload('note.txt', Buffer.from('hello group'), { storage: 'telegram', encrypt: false });
+  await settled(small.id, 'telegram');
+  assert.equal(last().name, 'note.txt');
+  assert.equal(last().data.toString(), 'hello group');
+
+  await t.admin.upload('ignored', Buffer.from('second version'), { storage: 'telegram', replaceId: small.id });
+  await settled(small.id, 'telegram');
+  assert.equal(last().data.toString(), 'second version');
+
+  const data = randomBytes(1500);
+  const big = await t.admin.upload('clip.mp4', data, { storage: 'telegram', encrypt: false });
+  assert.equal(last().name, 'clip.mp4.part003');
+  assert.deepEqual((await t.admin.content(big.id)).rawPayload, data);
+
+  await t.connectTelegram({ encrypt: false });
+  for (const size of [300, 1500]) {
+    const secret = randomBytes(size);
+    const f = await t.admin.upload('secret.bin', secret, { storage: 'telegram', encrypt: true });
+    await settled(f.id, 'telegram');
+    assert.match(last().name, /^[\w-]{16}\.\d+\.bin$/);
+    assert.equal(last().data.includes(secret.subarray(-16)), false);
+    assert.deepEqual((await t.admin.content(f.id)).rawPayload, secret);
+  }
+
+  // Taking a file back to the server ends the choice made for it; moving it again follows the default.
+  const f = await t.admin.upload('back.txt', Buffer.from('back and forth'), { storage: 'telegram', encrypt: true });
+  await settled(f.id, 'telegram');
+  for (const storage of ['local', 'telegram']) {
+    await t.admin.ok('POST', '/api/actions/storage', { ids: [f.id], storage });
+    await settled(f.id, storage);
+  }
+  assert.equal(last().data.toString(), 'back and forth');
+  await t.connectTelegram();
 });

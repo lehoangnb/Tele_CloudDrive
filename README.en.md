@@ -73,8 +73,11 @@ It appears in the drive of the admin who added it and can be shared like any fol
 
 ## Telegram storage
 
-Go to **Administration → Telegram** and follow the three steps. Files upload to the server first, then move to your private channel in the background as encrypted 19 MB pieces. Things to know:
+Go to **Administration → Telegram** and follow the three steps. Files are stored in your private channel as encrypted 19 MB pieces. Things to know:
 
+- Files over 19 MB pass straight through to Telegram without touching the server disk, so they may be larger than the disk itself. They upload at the speed Telegram accepts them, and the page has to stay open until they finish. Smaller files go to the server first and move in the background.
+- Pieces on their way are held in memory, at most four at a time for all uploads together. Allow about 400 MB of spare RAM for several large uploads at once.
+- To open files inside Telegram, turn off *Encrypt uploads* in the sidebar before uploading. It appears when saving to Telegram, and goes back to the default set under **Administration → Telegram** when the page is reloaded. Files up to 19 MB keep their name and open in the channel; larger ones are split into `.part001`, `.part002`… and must be joined first. New versions of a file keep that file's choice. Files already sent do not change, and anyone in the channel can read them.
 - If the server cannot reach Telegram, set an `http://` or `socks5://` proxy, or your own Bot API address, under *Network*.
 - Telegram limits messages per minute, so very large files take a while. Transfers resume on their own after errors and restarts.
 - Files can only be read by the bot that sent them. Regenerating that bot's token is fine; switching bots is not.

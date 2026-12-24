@@ -15,7 +15,7 @@ export const inBackground = () => toast(t('inBackground'));
 
 // ---- uploads ----
 
-export async function beginUpload(picks: Pick[], parentId: string | null, me: Me) {
+export async function beginUpload(picks: Pick[], parentId: string | null, me: Me, encrypt: boolean) {
   if (!picks.length) return;
   await attempt(async () => {
     const top = picks.filter((p) => !p.path.length).map((p) => p.file.name);
@@ -39,7 +39,7 @@ export async function beginUpload(picks: Pick[], parentId: string | null, me: Me
       if (answer === 'skip') picks = picks.filter((p) => p.path.length || !existing.has(p.file.name));
       else conflict = answer as typeof conflict;
     }
-    if (picks.length) addUploads(picks, { parentId, storage: me.defaultStorage, conflict });
+    if (picks.length) addUploads(picks, { parentId, storage: me.defaultStorage, conflict, encrypt });
   });
 }
 

@@ -16,6 +16,7 @@ export interface BlobRow {
   attempts: number;
   next_attempt_at: number;
   last_error: string | null;
+  encrypt: number | null;
   created_at: number;
 }
 
@@ -53,6 +54,13 @@ export class Storage {
   }
   chunks(blobId: string): ChunkRow[] {
     return this.ctx.db.all<ChunkRow>('SELECT * FROM blob_chunks WHERE blob_id=? ORDER BY idx', blobId);
+  }
+
+  /** Whether a blob is, or would be, encrypted on Telegram. */
+  encrypted(blob: BlobRow): boolean {
+    if (blob.encrypt !== null) return !!blob.encrypt;
+    const sent = this.ctx.db.get<{ sealed: number }>('SELECT key IS NOT NULL sealed FROM blob_chunks WHERE blob_id=? LIMIT 1', blob.id);
+    return sent ? !!sent.sealed : this.ctx.settings.bool('tg_encrypt');
   }
 
   async disk(): Promise<{ total: number; free: number }> {

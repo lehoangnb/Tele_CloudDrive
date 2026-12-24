@@ -108,7 +108,9 @@ Thư mục hiện trong kho của quản trị viên đã thêm nó, chia sẻ c
 Vào **Quản trị → Telegram** và làm theo ba bước trên màn hình: tạo bot bằng @BotFather, thêm bot làm quản trị viên của một kênh riêng tư (quyền Đăng tin và Xoá tin nhắn), bấm **Dò kênh**. CloudDrive gửi thử rồi tải lại một tệp nhỏ trước khi lưu cấu hình.
 
 - **Máy chủ không vào được Telegram** (một số nhà mạng chặn): mở phần *Kết nối mạng* và nhập proxy `http://` hoặc `socks5://`, hoặc địa chỉ Bot API riêng.
-- **Cách hoạt động**: tệp lên máy chủ trước, sau đó được chuyển sang Telegram trong nền thành từng phần 19 MB (bot chỉ tải về được tệp dưới 20 MB) rồi xoá khỏi ổ đĩa. Ổ đĩa vì vậy cần đủ chỗ trống tạm thời.
+- **Cách hoạt động**: tệp trên 19 MB được chuyển thẳng lên Telegram thành từng phần 19 MB (bot chỉ tải về được tệp dưới 20 MB), không ghi xuống ổ đĩa, nên tải lên được tệp lớn hơn cả ổ đĩa máy chủ. Tốc độ tải lên khi đó theo tốc độ gửi lên Telegram, và cần giữ trang mở đến khi xong. Tệp nhỏ hơn lên máy chủ trước rồi được chuyển đi trong nền.
+- **Bộ nhớ**: các phần đang chuyển nằm trong RAM, mỗi lúc tối đa bốn phần cho mọi lượt tải lên cộng lại. Khi nhiều tệp lớn lên cùng lúc, nên để dư khoảng 400 MB RAM.
+- **Mở tệp ngay trong Telegram**: bỏ chọn *Mã hoá tệp tải lên* ở thanh bên trước khi tải lên (hiện ra khi lưu vào Telegram; tải lại trang là về mặc định do quản trị viên đặt trong **Quản trị → Telegram**). Tệp đến 19 MB giữ nguyên tên và mở được trong kênh; tệp lớn hơn bị chia thành `.part001`, `.part002`… nên phải tải đủ các phần và ghép lại mới mở được. Phiên bản mới của một tệp giữ lựa chọn của tệp đó. Tệp đã gửi không đổi, và ai vào được kênh đều đọc được.
 - **Tốc độ**: Telegram giới hạn số tin mỗi phút, nên tệp rất lớn sẽ mất thời gian. Gặp giới hạn hay lỗi mạng, CloudDrive tự đợi và làm tiếp từ phần dang dở.
 - **Không đổi sang bot khác** khi còn tệp trên Telegram: mã tệp chỉ dùng được với bot đã gửi nó. Tạo lại token cho cùng một bot thì không sao.
 - Telegram không cam kết đây là dịch vụ lưu trữ. Đừng để bản duy nhất của dữ liệu quan trọng ở đó.

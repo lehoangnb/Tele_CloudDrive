@@ -161,6 +161,27 @@ const MIGRATIONS = [
   ALTER TABLE nodes ADD COLUMN thumb TEXT;
   CREATE INDEX nodes_mount ON nodes(mount_id) WHERE mount_id IS NOT NULL;
   `,
+  /*
+   * Uploads passed straight on to Telegram (direct=1) have no file on the server disk. Their pieces wait here until the
+   * upload is complete and they become `blob_chunks`. For such uploads `received` counts only what Telegram confirmed.
+   * `encrypt` is what the uploader chose; without a choice (NULL) the setting of the server applies.
+   */
+  `
+  ALTER TABLE uploads ADD COLUMN direct INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE uploads ADD COLUMN encrypt INTEGER;
+  ALTER TABLE blobs ADD COLUMN encrypt INTEGER;
+  CREATE TABLE upload_chunks (
+    upload_id TEXT NOT NULL REFERENCES uploads(id) ON DELETE CASCADE,
+    idx INTEGER NOT NULL,
+    offset INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    chat_id TEXT NOT NULL,
+    message_id INTEGER NOT NULL,
+    file_id TEXT NOT NULL,
+    key BLOB,
+    PRIMARY KEY (upload_id, idx)
+  ) WITHOUT ROWID;
+  `,
 ];
 
 export class Db {

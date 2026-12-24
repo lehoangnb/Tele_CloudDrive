@@ -24,9 +24,13 @@ export class TelegramError extends Error {
 }
 
 /** AES-256-GCM. `key` is 32 bytes of key followed by a 12-byte nonce, unique per chunk. */
-export function seal(data: Buffer): { key: Buffer; body: Buffer } {
+export function newSeal() {
   const key = randomBytes(44);
-  const c = createCipheriv('aes-256-gcm', key.subarray(0, 32), key.subarray(32));
+  return { key, cipher: createCipheriv('aes-256-gcm', key.subarray(0, 32), key.subarray(32)) };
+}
+
+export function seal(data: Buffer): { key: Buffer; body: Buffer } {
+  const { key, cipher: c } = newSeal();
   return { key, body: Buffer.concat([c.update(data), c.final(), c.getAuthTag()]) };
 }
 
@@ -35,6 +39,12 @@ export function unseal(body: Buffer, key: Uint8Array): Buffer {
   const d = createDecipheriv('aes-256-gcm', k.subarray(0, 32), k.subarray(32));
   d.setAuthTag(body.subarray(body.length - 16));
   return Buffer.concat([d.update(body.subarray(0, body.length - 16)), d.final()]);
+}
+
+/** What a piece of a file is called in the chat. Encrypted ones do not give away the file's name. */
+export function pieceName(file: { id: string; name: string }, idx: number, total: number, encrypted: boolean): string {
+  if (encrypted) return `${file.id}.${idx}.bin`;
+  return total > 1 ? `${file.name}.part${String(idx + 1).padStart(3, '0')}` : file.name;
 }
 
 export interface TgOptions {
