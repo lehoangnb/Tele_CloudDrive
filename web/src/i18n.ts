@@ -77,6 +77,8 @@ const S = {
   external: ['Thư mục ngoài', 'External folder'],
   usedOf: ['{used} / {total}', '{used} of {total}'],
   freeOnDisk: ['Đĩa còn trống {n}', '{n} free on disk'],
+  driveFree: ['{name}: còn trống {n}', '{name}: {n} free'],
+  drivesAttention: ['Có ổ gần đầy hoặc đang lỗi', 'A disk is almost full or has a problem'],
   sendingToTelegram: ['Đang chuyển lên Telegram', 'Moving to Telegram'],
   bringingBack: ['Đang chuyển về máy chủ', 'Moving to the server'],
   transferRetrying: ['Gặp lỗi, sẽ tự thử lại: {e}', 'Failed, will retry automatically: {e}'],

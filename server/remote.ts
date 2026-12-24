@@ -31,6 +31,12 @@ export interface Entry {
   link?: boolean;
 }
 
+/** Size of the disk that holds the connected folder, in bytes. */
+export interface Space {
+  total: number;
+  free: number;
+}
+
 /** Path below the connected folder, one element per level. */
 export type RemotePath = string[];
 
@@ -50,6 +56,8 @@ export interface Remote {
   rename(from: RemotePath, to: RemotePath): Promise<void>;
   unlink(path: RemotePath, link?: boolean): Promise<void>;
   rmdir(path: RemotePath): Promise<void>;
+  /** Null when the other machine does not tell. */
+  space(): Promise<Space | null>;
   close(): void;
 }
 

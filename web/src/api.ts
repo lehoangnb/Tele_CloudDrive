@@ -60,6 +60,17 @@ export interface Me {
   disk: { total: number; free: number } | null;
 }
 
+/** A connected folder and the disk it is on. */
+export interface Drive {
+  id: string;
+  name: string;
+  /** Null when the other machine does not tell. */
+  space: { total: number; free: number } | null;
+  problem: string | null;
+  /** The other machine has not answered yet. */
+  pending: boolean;
+}
+
 export interface Link {
   id: string;
   token: string;

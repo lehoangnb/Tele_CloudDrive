@@ -16,10 +16,30 @@ const attributes = (s: { mode: number; size: number; atimeMs: number; mtimeMs: n
   mtime: Math.floor(s.mtimeMs / 1000),
 });
 
+/** The library's own server side cannot offer extensions or answer them, so these packets are put together here. */
+function packet(type: number, ...parts: (string | number | bigint)[]) {
+  const body = Buffer.concat([
+    Buffer.from([type]),
+    ...parts.map((p) => {
+      const b = Buffer.alloc(typeof p === 'bigint' ? 8 : 4);
+      if (typeof p === 'bigint') b.writeBigUInt64BE(p);
+      else b.writeUInt32BE(typeof p === 'string' ? p.length : p);
+      return typeof p === 'string' ? Buffer.concat([b, Buffer.from(p)]) : b;
+    }),
+  ]);
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(body.length);
+  return Buffer.concat([size, body]);
+}
+const [VERSION, EXTENDED_REPLY] = [2, 201];
+const BLOCK = 4096;
+
 /** A small SFTP server that shows `root` as "/". */
 export async function startFakeSftp(root: string) {
   const clients = new Set<Connection>();
   const at = (p: string) => path.join(root, path.posix.normalize(`/${p}`));
+  /** What it says about its disk. Without one it does not know the request, like servers other than OpenSSH. */
+  const state: { disk: { total: number; free: number } | null } = { disk: null };
   let hostKey = ssh2.utils.generateKeyPairSync('ed25519').private;
   let server: InstanceType<typeof ssh2.Server>;
 
@@ -33,6 +53,21 @@ export async function startFakeSftp(root: string) {
     client.on('session', (accept) =>
       accept().on('sftp', (acceptSftp) => {
         const sftp = acceptSftp();
+        const { _protocol: line, outgoing } = sftp as unknown as { _protocol: { channelData(id: number, data: Buffer): void }; outgoing: { id: number } };
+        if (state.disk) {
+          const send = line.channelData;
+          line.channelData = (id, data) => {
+            const greeting = data[4] === VERSION;
+            if (greeting) line.channelData = send;
+            send.call(line, id, greeting ? packet(VERSION, 3, 'statvfs@openssh.com', '2') : data);
+          };
+        }
+        sftp.on('EXTENDED', (id, name) => {
+          if (name !== 'statvfs@openssh.com' || !state.disk) return sftp.status(id, STATUS_CODE.OP_UNSUPPORTED);
+          const [blocks, free] = [state.disk.total, state.disk.free].map((n) => BigInt(n / BLOCK));
+          // The block size for transfers comes first and is not the unit of the counts. Root may use more than others.
+          line.channelData(outgoing.id, packet(EXTENDED_REPLY, id, 1048576n, BigInt(BLOCK), blocks, free + 1000n, free, 0n, 0n, 0n, 0n, 0n, 255n));
+        });
         const files = new Map<number, fs.FileHandle | { entries: string[] | null; dir: string }>();
         let next = 0;
         const handle = (value: fs.FileHandle | { entries: string[] | null; dir: string }) => {
@@ -112,6 +147,7 @@ export async function startFakeSftp(root: string) {
   };
   return {
     port,
+    state,
     stop,
     async start(newKey = false) {
       if (newKey) hostKey = ssh2.utils.generateKeyPairSync('ed25519').private;

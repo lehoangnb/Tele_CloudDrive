@@ -11,21 +11,10 @@ import { ItemList, sortItems, type ListControl, type Sort } from './ItemList';
 import { FolderPicker } from './FolderPicker';
 import { Preview } from './Preview';
 import { ShareDialog } from './ShareDialog';
-import { attempt, Button, confirm, Empty, IconButton, keysTaken, LoadError, onBlank, openMenu, openMenuAt, toast, type MenuEntry } from './ui';
+import { attempt, Button, confirm, Empty, IconButton, keysTaken, LoadError, onBlank, openMenu, openMenuAt, toast, useSaved, type MenuEntry } from './ui';
 
 /** Connected folders are managed in the administration pages and stay where they are. */
 const movable = (list: Item[]) => list.every((i) => i.role !== 'viewer' && !i.mount);
-
-function useSaved<T>(key: string, initial: T): [T, (v: T) => void] {
-  const [value, set] = useState<T>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(key)!) ?? initial;
-    } catch {
-      return initial;
-    }
-  });
-  return [value, (v) => (localStorage.setItem(key, JSON.stringify(v)), set(v))];
-}
 
 /** Poll while files are on their way to or from Telegram, so progress stays current. Long lists take more work, so less often. */
 const pollWhileMoving = (items?: Item[]) => (items?.some((i) => i.target) ? Math.max(3000, items.length) : false);

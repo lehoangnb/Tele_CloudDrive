@@ -461,6 +461,46 @@ for (const s of servers) {
       }
     });
 
+    test('tells the size of the disk to the owner of the folder', async () => {
+      const m = await mount('Disk');
+      const drive = async (who = t.admin) => (await who.ok('GET', '/api/drives')).find((d: { id: string }) => d.id === m.folder);
+      if (fake) {
+        // Connected before the server knew the request.
+        assert.deepEqual(await drive(), { id: m.folder, name: 'Disk', space: null, problem: null, pending: false });
+        fake.state.disk = { total: 4e12 - (4e12 % 4096), free: 4096 * 1e6 };
+        await t.admin.ok('PUT', `/api/admin/mounts/${m.id}`, { ...m.input, password: '' });
+        assert.deepEqual((await drive()).space, fake.state.disk);
+      } else {
+        const { space, problem } = await drive();
+        assert.equal(problem, null);
+        assert.ok(space.total > space.free && space.free > 0, JSON.stringify(space));
+      }
+      const u = await t.user(`disk${s.kind}${base.port}`);
+      await t.admin.ok('PUT', `/api/nodes/${m.folder}/shares/${u.id}`, { role: 'viewer' });
+      assert.equal(await drive(u), undefined);
+
+      // The folder is still there, but its disk is not.
+      await m.over.put(['f'], 'f');
+      await list(m.folder);
+      await m.over.remote.unlink(['f']);
+      await t.admin.fails('external_empty', 'GET', `/api/nodes?parent=${m.folder}`);
+      assert.deepEqual(await drive(), { id: m.folder, name: 'Disk', space: null, problem: 'external_empty', pending: false });
+    });
+
+    test('a slow machine does not hold up the disks of others', { skip: !s.builtin }, async () => {
+      const m = await mount('Sleepy');
+      const remote = (t.ctx.external as unknown as { remote(id: string): Remote }).remote(m.id);
+      let answer = (_: { total: number; free: number }) => {};
+      remote.space = () => new Promise((resolve) => (answer = resolve));
+      const user = t.ctx.auth.user(t.ctx.nodes.row(m.folder)!.owner_id)!;
+      const drive = async () => (await t.ctx.external.drives(user, 100)).find((d) => d.id === m.folder)!;
+      assert.deepEqual(await drive(), { id: m.folder, name: 'Sleepy', space: null, problem: null, pending: true });
+      answer({ total: 10, free: 4 });
+      await t.until(async () => !(await drive()).pending, 'the late answer');
+      assert.deepEqual((await drive()).space, { total: 10, free: 4 });
+      answer({ total: 10, free: 4 });
+    });
+
     test('disconnecting leaves the files alone and survives a restart before that', async () => {
       const m = await mount('Leaving');
       const f = await t.admin.upload('stay', Buffer.from('1'), { parentId: m.folder });
@@ -484,6 +524,8 @@ for (const s of servers) {
       assert.ok(!('message' in (await u.fails('external_offline', 'GET', `/api/files/${f.id}`)).json()));
       await t.admin.ok('GET', '/api/nodes');
       assert.equal((await t.admin.ok('GET', '/api/admin/mounts')).at(-1).problem, 'external_offline');
+      const drive = (await t.admin.ok('GET', '/api/drives')).at(-1);
+      assert.deepEqual([drive.space, drive.problem], [null, 'external_offline']);
 
       await fake!.start(true);
       await t.until(async () => (await t.admin.req('GET', `/api/nodes?parent=${m.folder}`)).json().error === 'external_host_key', 'the new key to be refused');

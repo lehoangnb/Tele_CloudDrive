@@ -13,11 +13,12 @@ import { CreateDisposition, CreateOptions, FileAccess, FileAttribute, ShareAcces
 import {
   decodeQueryDirectoryResponse, encodeQueryDirectoryRequest, parseFileIdBothDirectoryInformation,
 } from '../node_modules/smb3-client/dist/wire/structs/queryDirectory.js';
+import { decodeQueryInfoResponse, encodeQueryInfoRequest } from '../node_modules/smb3-client/dist/wire/structs/queryInfo.js';
 import { encodeSetInfoRequest, FileInformationClass, InfoType } from '../node_modules/smb3-client/dist/wire/structs/setInfo.js';
 import { ApiError, badRequest } from './errors.ts';
 import {
   badLogin, Connector, denied, failed, full, missing, offline, readStream, taken, within, writePieces,
-  type Entry, type Remote, type RemoteConfig, type RemotePath, type RemoteSecret,
+  type Entry, type Remote, type RemoteConfig, type RemotePath, type RemoteSecret, type Space,
 } from './remote.ts';
 
 // The library sends requests of at most 64 KB.
@@ -25,6 +26,7 @@ const PIPE = { piece: 64 * 1024, depth: 8 };
 const REPLY_MS = 60_000;
 const REPARSE_POINT = 0x400;
 const OPEN_REPARSE_POINT = 0x200000;
+const FS_SIZE_INFORMATION = 3;
 const NAME_INVALID = 0xc0000033;
 /** What Windows and Samba answer when asked to delete something marked read-only. */
 const CANNOT_DELETE = 0xc0000121;
@@ -306,6 +308,22 @@ export class SmbRemote implements Remote {
         this.setInfo(open, FileInformationClass.FileDispositionInformation, Buffer.from([1])),
       ),
     );
+  }
+
+  space(): Promise<Space | null> {
+    return this.using([], FileAccess.FILE_READ_ATTRIBUTES, CreateDisposition.OPEN, CreateOptions.DIRECTORY_FILE, async (open) => {
+      const body = encodeQueryInfoRequest({
+        infoType: InfoType.FILESYSTEM,
+        fileInformationClass: FS_SIZE_INFORMATION,
+        fileId: open.fileId,
+        outputBufferLength: 24,
+      });
+      const { header, body: reply } = await this.send(open.tree, SmbCommand.QUERY_INFO, body);
+      if (!isSuccess(header.status)) throw new SmbError({ status: header.status, message: `QUERY_INFO failed: ${statusName(header.status)}` });
+      const info = decodeQueryInfoResponse(reply, 64);
+      const unit = info.readUInt32LE(16) * info.readUInt32LE(20);
+      return { total: Number(info.readBigUInt64LE(0)) * unit, free: Number(info.readBigUInt64LE(8)) * unit };
+    });
   }
 
   close() {

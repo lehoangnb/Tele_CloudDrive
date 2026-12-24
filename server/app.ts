@@ -302,6 +302,8 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
       return { ok: true };
     });
 
+    api.get('/api/drives', async (req) => external.drives(req.user));
+
     // browsing
     api.get<Q<'parent'>>('/api/nodes', async (req) => {
       const id = req.query.parent || null;

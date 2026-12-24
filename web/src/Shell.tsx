@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { Clock, Download, Eye, EyeOff, FilePlus2, FolderPlus, FolderUp, HardDrive, Keyboard, Languages, Link2, LogOut, Menu, Monitor, Moon, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Clock, Download, Eye, EyeOff, FilePlus2, FolderPlus, FolderUp, HardDrive, Keyboard, Languages, Link2, LogOut, Menu, Monitor, Moon, Network, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { act, api, queryClient, refresh, type Listing, type Me, type StorageKind } from './api';
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { act, api, ApiFailure, errorText, queryClient, refresh, type Drive, type Listing, type Me, type StorageKind } from './api';
 import { beginUpload, dragIds, isInternalDrag, newFolder, newTextFile } from './actions';
 import { bytes } from './format';
 import { toggleHidden, useShowHidden } from './hidden';
@@ -10,7 +10,7 @@ import { getLang, setLang, t, type Key } from './i18n';
 import { setTheme, useTheme, type Theme } from './theme';
 import { useInstall } from './pwa';
 import { showShortcuts, ShortcutsLayer } from './Shortcuts';
-import { attempt, IconButton, keysTaken, Logo, onBlank, openMenu, openMenuAt, Segments, toast, type MenuEntry } from './ui';
+import { attempt, IconButton, keysTaken, Logo, onBlank, openMenu, openMenuAt, Segments, toast, useSaved, type MenuEntry } from './ui';
 import { readDrop, readInput } from './uploads';
 import { UploadTray } from './UploadTray';
 
@@ -325,22 +325,74 @@ function UserMenu({ me }: { me: Me }) {
 function StorageGauge({ me }: { me: Me }) {
   const { local, telegram } = me.usage;
   const limit = me.quota || (me.disk ? local + me.disk.free : 0);
-  const pct = limit ? Math.min(100, (local / limit) * 100) : 0;
   return (
     <div className="gauge">
       <div className="gauge-row" data-tone="local">
         <span><HardDrive size={14} />{t('local')}</span>
         <span>{limit ? t('usedOf', { used: bytes(local), total: bytes(limit) }) : bytes(local)}</span>
       </div>
-      <div className="meter" role="meter" aria-label={t('local')} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-        <i style={{ width: `${local ? Math.max(1.5, pct) : 0}%` }} data-full={pct > 90 || undefined} />
-      </div>
+      <Meter label={t('local')} used={local} total={limit} />
       {(me.telegram || telegram > 0) && (
         <div className="gauge-row" data-tone="telegram">
           <span><Send size={14} />{t('telegram')}</span>
           <span>{bytes(telegram)}</span>
         </div>
       )}
+      <Drives />
     </div>
+  );
+}
+
+const percent = (used: number, total: number) => (total ? Math.min(100, (used / total) * 100) : 0);
+const nearlyFull = (used: number, total: number) => percent(used, total) > 90;
+
+function Meter({ label, used, total }: { label: string; used: number; total: number }) {
+  const pct = percent(used, total);
+  return (
+    <div className="meter" role="meter" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+      <i style={{ width: `${used ? Math.max(1.5, pct) : 0}%` }} data-full={nearlyFull(used, total) || undefined} />
+    </div>
+  );
+}
+
+/** The disks of connected folders. A few are shown right away; more start folded, so they do not crowd the sidebar. */
+function Drives() {
+  const { data = [] } = useQuery({
+    queryKey: ['drives'],
+    queryFn: () => api<Drive[]>('GET', '/api/drives'),
+    refetchInterval: (q) => (q.state.data?.some((d) => d.pending) ? 5000 : 60_000),
+  });
+  const [chosen, choose] = useSaved<boolean | null>('cd-drives', null);
+  // Those that do not tell their size have nothing to show here.
+  const drives = data.filter((d) => d.space || d.problem || d.pending);
+  if (!drives.length) return null;
+  const open = chosen ?? drives.length <= 3;
+  const attention = drives.some((d) => d.problem || (d.space && nearlyFull(d.space.total - d.space.free, d.space.total)));
+  return (
+    <div className="drives" data-tone="external">
+      <button className="gauge-row" aria-expanded={open} onClick={() => choose(!open)}>
+        <span><Network size={14} />{t('mounts')}</span>
+        <span>
+          {!open && attention && <i className="drives-alert" role="img" title={t('drivesAttention')} aria-label={t('drivesAttention')} />}
+          {!open && drives.length}
+          <ChevronRight size={15} />
+        </span>
+      </button>
+      {open && <ul>{drives.map((d) => <li key={d.id}><DriveRow drive={d} /></li>)}</ul>}
+    </div>
+  );
+}
+
+function DriveRow({ drive: { id, name, space, problem } }: { drive: Drive }) {
+  const used = space ? space.total - space.free : 0;
+  const title = problem ? `${name}: ${errorText(new ApiFailure(problem))}` : space ? t('driveFree', { name, n: bytes(space.free) }) : name;
+  return (
+    <Link to={`/folder/${id}`} title={title}>
+      <span className="drive-text">
+        <span className="clip">{name}</span>
+        <span data-bad={problem ? true : undefined}>{problem ? t('mountBad') : space ? t('usedOf', { used: bytes(used), total: bytes(space.total) }) : '…'}</span>
+      </span>
+      {space && <Meter label={name} used={used} total={space.total} />}
+    </Link>
   );
 }

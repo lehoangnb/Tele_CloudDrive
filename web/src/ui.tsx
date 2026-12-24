@@ -20,6 +20,18 @@ export function createStore<T>(initial: T) {
   };
 }
 
+/** State that is remembered in this browser. */
+export function useSaved<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [value, set] = useState<T>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key)!) ?? initial;
+    } catch {
+      return initial;
+    }
+  });
+  return [value, (v) => (localStorage.setItem(key, JSON.stringify(v)), set(v))];
+}
+
 // ---- toasts ----
 
 interface Toast {

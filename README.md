@@ -175,6 +175,7 @@ Muốn dùng thư mục đã có dữ liệu thì **không** đặt nó làm nơ
 Thư mục hiện trong kho của quản trị viên đã thêm nó, chia sẻ cho người khác như thư mục thường. Vài điều nên biết:
 
 - **Quyền**: mọi thao tác dùng quyền của tài khoản bạn nhập. Sửa hay ghi đè tệp giữ nguyên chủ sở hữu và quyền; tệp mới thuộc về tài khoản đó.
+- **Dung lượng** ổ đĩa của máy kia hiện ở thanh bên của quản trị viên đã thêm thư mục, nếu máy đó cho biết (Samba và OpenSSH đều có).
 - **Thay đổi từ bên ngoài** hiện ra khi mở thư mục. Tìm kiếm và dung lượng được cập nhật thêm mỗi 12 giờ.
 - **Thùng rác** là thư mục ẩn `.clouddrive-trash` nằm ngay trong thư mục đó. Xoá vĩnh viễn hoặc hết hạn thì tệp mới mất thật.
 - **Phiên bản cũ** và ảnh thu nhỏ nằm trên máy chủ CloudDrive; phiên bản cũ có tính vào dung lượng, bản thân tệp ngoài thì không.

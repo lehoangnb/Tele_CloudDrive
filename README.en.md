@@ -152,6 +152,7 @@ To use a folder that already holds files, do **not** make it CloudDrive's data f
 It appears in the drive of the admin who added it and can be shared like any folder. Files stay where they are, unencrypted.
 
 - **Permissions:** everything happens with the rights of the account you enter. Editing or replacing a file keeps its owner and mode; new files belong to that account.
+- **Disk space** of the other machine is shown in the sidebar of the admin who added the folder, if that machine reports it (Samba and OpenSSH do).
 - **Changes made elsewhere** show up when a folder is opened. Search and folder sizes are also updated every 12 hours.
 - **Trash** is a hidden folder, `.clouddrive-trash`, inside the external folder. Files are really deleted when the trash is emptied or expires.
 - **Earlier versions** and thumbnails are kept on the CloudDrive server. Versions count towards the quota; the external files do not.

@@ -4,7 +4,7 @@ import { Client, type FileEntryWithStats, type SFTPWrapper, type Stats } from 's
 import { ApiError, badRequest } from './errors.ts';
 import {
   badLogin, Connector, denied, failed, isCode, missing, offline, readStream, taken, within, writePieces,
-  type Entry, type Remote, type RemoteConfig, type RemotePath, type RemoteSecret,
+  type Entry, type Remote, type RemoteConfig, type RemotePath, type RemoteSecret, type Space,
 } from './remote.ts';
 
 const PIPE = { piece: 32 * 1024, depth: 32 };
@@ -199,6 +199,21 @@ export class SftpRemote implements Remote {
   rmdir(path: RemotePath) {
     return this.call<void>((s, done) => s.sftp.rmdir(this.at(s, path), done as never));
   }
+
+  /** An extension of OpenSSH, which most servers are. Others, such as the one built into Windows, may not have it. */
+  async space(): Promise<Space | null> {
+    const s = await this.call<Record<'f_bsize' | 'f_frsize' | 'f_blocks' | 'f_bavail', number> | null>((session, done) => {
+      try {
+        session.sftp.ext_openssh_statvfs(session.base, done);
+      } catch {
+        done(null, null);
+      }
+    });
+    if (!s) return null;
+    const block = s.f_frsize || s.f_bsize;
+    return { total: s.f_blocks * block, free: s.f_bavail * block };
+  }
+
   close() {
     this.link.drop();
   }

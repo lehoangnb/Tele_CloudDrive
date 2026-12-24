@@ -6,7 +6,7 @@ import type { User } from './auth.ts';
 import type { Ctx } from './context.ts';
 import { ApiError, badRequest, conflict, notFound } from './errors.ts';
 import type { NodeRow } from './nodes.ts';
-import { connectRemote, failed, isCode, type Entry, type Remote, type RemoteConfig, type RemotePath, type RemoteSecret } from './remote.ts';
+import { connectRemote, failed, isCode, type Entry, type Remote, type RemoteConfig, type RemotePath, type RemoteSecret, type Space } from './remote.ts';
 import { mimeOf } from './send.ts';
 import { cleanName, newId, now, safeName, splitExt } from './util.ts';
 
@@ -39,6 +39,12 @@ interface Tree {
   copy?: string;
 }
 
+/** What the last look at a disk said. */
+interface Measured {
+  space: Space | null;
+  problem: string | null;
+}
+
 type Place = { id: string | null; ownerId: string };
 
 /**
@@ -55,6 +61,8 @@ export class External {
   private indexing = new Set<string>();
   /** Last connection problem per mount, for the admin page. */
   private problems = new Map<string, string>();
+  private measured = new Map<string, Measured>();
+  private measuring = new Map<string, Promise<void>>();
   private stopped = false;
   /** How deep to follow folders, and how many items to go through for one action or when indexing a whole mount. */
   limits = { depth: 50, items: 200_000, indexed: 5_000_000 };
@@ -86,6 +94,8 @@ export class External {
     this.remotes.get(id)?.close();
     this.remotes.delete(id);
     this.problems.delete(id);
+    this.measured.delete(id);
+    this.measuring.delete(id);
   }
 
   /** Drops connections that no longer belong to a mount, or all of them after the database was replaced. */
@@ -779,6 +789,60 @@ export class External {
       await this.refresh(source.parent_id);
     });
     if (!done) throw new ApiError(424, 'external_left');
+  }
+
+  // ---- disk space ----
+
+  private measure(id: string): Promise<void> {
+    const running = this.measuring.get(id);
+    if (running) return running;
+    const look = async (): Promise<Measured> => {
+      try {
+        const space = await this.remote(id).space();
+        // Some file systems have no size of their own and say zero.
+        return { space: space?.total ? space : null, problem: null };
+      } catch (e) {
+        // The machine answers, it only does not tell.
+        if (isCode(e, 'external_failed', 'external_denied')) return { space: null, problem: null };
+        return { space: null, problem: e instanceof ApiError ? e.code : 'external_offline' };
+      }
+    };
+    const job: Promise<void> = look().then((m) => {
+      // Otherwise the connection was changed or removed meanwhile.
+      if (this.measuring.get(id) !== job) return;
+      this.measuring.delete(id);
+      this.measured.set(id, m);
+    });
+    this.measuring.set(id, job);
+    return job;
+  }
+
+  /**
+   * The user's connected folders and the disks they are on. A machine that is off can take long to give up on, so this
+   * waits only `patience` ms and then reports what was known before, if anything.
+   */
+  async drives(user: User, patience = 2000) {
+    const rows = this.ctx.db.all<{ id: string; node_id: string; name: string }>(
+      'SELECT m.id, m.node_id, n.name FROM mounts m JOIN nodes n ON n.id=m.node_id WHERE n.owner_id=? AND n.trashed_at IS NULL ORDER BY m.created_at',
+      user.id,
+    );
+    if (!rows.length) return [];
+    let timer: NodeJS.Timeout | undefined;
+    const enough = new Promise<void>((resolve) => (timer = setTimeout(resolve, patience)));
+    await Promise.race([Promise.all(rows.map((m) => this.measure(m.id))), enough]);
+    clearTimeout(timer);
+    return rows.map((m) => {
+      const { space, problem } = this.measured.get(m.id) ?? { space: null, problem: null };
+      // With the disk unplugged, the size is that of whatever disk the empty folder is on.
+      const unplugged = this.problems.get(m.id) === 'external_empty';
+      return {
+        id: m.node_id,
+        name: m.name,
+        space: unplugged ? null : space,
+        problem: unplugged ? 'external_empty' : problem,
+        pending: !this.measured.has(m.id),
+      };
+    });
   }
 
   // ---- administration ----
