@@ -654,4 +654,6 @@ summary { cursor: pointer; font-weight: 500; padding-block: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  /* A spinner that stands still looks like a hang, so it keeps turning, only slower. Remote Desktop sessions often ask for less motion. */
+  .spin { animation-duration: 1.8s !important; animation-iteration-count: infinite !important; }
 }
