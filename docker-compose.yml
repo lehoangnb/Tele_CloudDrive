@@ -17,6 +17,12 @@ services:
       # Left side: where files live. Must be a folder of its own, because CloudDrive takes over its ownership.
       # Folders that already hold files belong under Administration > External folders instead.
       - ./data:/data
+    tmpfs:
+      # Memory for streaming files kept on Telegram, which spares the disk. It takes only what is in use. Keep it about
+      # half as large again as TELEGRAM_CACHE_MB: when many people stream at once, the cache may exceed that for a while.
+      # For another disk, remove these lines and mount a folder of it at /cache under volumes. Without TELEGRAM_CACHE_DIR
+      # the cache is in the data folder.
+      - /cache:size=1536m,mode=1777
     environment:
       # First admin account, used only while there are no accounts. If empty, whoever opens the page first creates it.
       ADMIN_USERNAME: "admin"
@@ -30,6 +36,7 @@ services:
       DISK_RESERVE_MB: "512"
       UPLOAD_CHUNK_MB: "8"
       TELEGRAM_CACHE_MB: "1024"
+      TELEGRAM_CACHE_DIR: "/cache"
     extra_hosts:
       # Lets external folders reach this server itself: SSH, address host.docker.internal
       - "host.docker.internal:host-gateway"

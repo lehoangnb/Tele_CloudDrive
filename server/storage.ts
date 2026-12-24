@@ -1,4 +1,4 @@
-import { createReadStream, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -37,14 +37,31 @@ const SLICE = 4;
 export class Storage {
   private ctx: Ctx;
   private cache = new Map<string, { size: number; used: number }>();
+  /** Bytes in the cache, including blocks being written to it. */
   private cacheSize = 0;
+  private readonly cacheDir: string;
+  /** Blocks that running streams are reading or about to read, with the number of streams. These are never evicted. */
+  private pins = new Map<string, number>();
   private loading = new Map<string, Promise<string>>();
 
   constructor(ctx: Ctx) {
     this.ctx = ctx;
-    for (const d of ['blobs', 'thumbs', 'tmp', 'cache']) mkdirSync(this.dir(d), { recursive: true });
-    for (const f of readdirSync(this.dir('cache'))) {
-      const st = statSync(path.join(this.dir('cache'), f));
+    for (const d of ['blobs', 'thumbs', 'tmp']) mkdirSync(this.dir(d), { recursive: true });
+    const { cacheDir } = ctx.config;
+    // A folder of our own, because everything in it is ours to delete.
+    this.cacheDir = cacheDir ? path.join(cacheDir, 'clouddrive-cache') : this.dir('cache');
+    // What was cached before the setting changed would otherwise take up the disk for good.
+    if (cacheDir) for (const f of existsSync(this.dir('cache')) ? readdirSync(this.dir('cache'), { withFileTypes: true }) : []) {
+      if (f.isFile()) rmSync(path.join(this.dir('cache'), f.name), { force: true });
+    }
+    mkdirSync(this.cacheDir, { recursive: true });
+    for (const f of readdirSync(this.cacheDir)) {
+      const file = path.join(this.cacheDir, f);
+      if (f.endsWith('.tmp')) {
+        rmSync(file, { force: true });
+        continue;
+      }
+      const st = statSync(file);
       this.cache.set(f, { size: st.size, used: st.mtimeMs });
       this.cacheSize += st.size;
     }
@@ -130,15 +147,36 @@ export class Storage {
   }
 
   private async *streamBlocks(blocks: Block[], start: number, end: number) {
-    for (let i = 0; i < blocks.length; i++) {
-      const c = blocks[i];
-      const file = await this.blockFile(c);
-      for (const next of blocks.slice(i + 1, i + (c.chunk.file_id ? 2 : 3))) this.blockFile(next).catch(() => {});
-      yield* createReadStream(file, {
-        start: Math.max(0, start - c.offset),
-        end: Math.min(c.size - 1, end - c.offset),
-        highWaterMark: 256 * 1024,
-      });
+    let held: Block[] = [];
+    try {
+      for (let i = 0; i < blocks.length; i++) {
+        const c = blocks[i];
+        const window = blocks.slice(i, i + (c.chunk.file_id ? 2 : 3));
+        this.pin(window);
+        this.unpin(held);
+        held = window;
+        const file = await this.blockFile(c);
+        for (const next of window.slice(1)) this.blockFile(next).catch(() => {});
+        yield* createReadStream(file, {
+          start: Math.max(0, start - c.offset),
+          end: Math.min(c.size - 1, end - c.offset),
+          highWaterMark: 256 * 1024,
+        });
+      }
+    } finally {
+      this.unpin(held);
+    }
+  }
+
+  private pin(blocks: Block[]) {
+    for (const { name } of blocks) this.pins.set(name, (this.pins.get(name) ?? 0) + 1);
+  }
+
+  private unpin(blocks: Block[]) {
+    for (const { name } of blocks) {
+      const n = this.pins.get(name)! - 1;
+      if (n) this.pins.set(name, n);
+      else this.pins.delete(name);
     }
   }
 
@@ -156,10 +194,10 @@ export class Storage {
     return data;
   }
 
-  /** Path of a decrypted block on disk, downloading it once even under concurrent reads. */
+  /** Path of a decrypted block in the cache, downloading it once even under concurrent reads. */
   private async blockFile(b: Block): Promise<string> {
     const { name } = b;
-    const file = path.join(this.dir('cache'), name);
+    const file = path.join(this.cacheDir, name);
     const hit = this.cache.get(name);
     if (hit) {
       hit.used = now();
@@ -169,12 +207,20 @@ export class Storage {
     if (!job) {
       job = (async () => {
         const data = await this.fetchBlock(b);
-        const tmp = this.tmpPath(`cache-${name}`);
-        await writeFile(tmp, data);
-        await rename(tmp, file);
-        this.cache.set(name, { size: data.length, used: now() });
+        // Next to its destination, as files cannot be renamed from one file system to another.
+        const tmp = `${file}.tmp`;
         this.cacheSize += data.length;
-        await this.evict(name);
+        try {
+          // Beforehand, because a cache in memory may have no room beyond its budget.
+          await this.evict();
+          await writeFile(tmp, data);
+          await rename(tmp, file);
+        } catch (e) {
+          this.cacheSize -= data.length;
+          await rm(tmp, { force: true }).catch(() => {});
+          throw e;
+        }
+        this.cache.set(name, { size: data.length, used: now() });
         return file;
       })().finally(() => this.loading.delete(name));
       this.loading.set(name, job);
@@ -182,13 +228,11 @@ export class Storage {
     return job;
   }
 
-  private async evict(keep: string) {
+  private async evict() {
     if (this.cacheSize <= this.ctx.config.cacheBytes) return;
-    const recent = now() - 60_000;
-    for (const [name, e] of [...this.cache].sort((a, b) => a[1].used - b[1].used)) {
+    for (const [name] of [...this.cache].sort((a, b) => a[1].used - b[1].used)) {
       if (this.cacheSize <= this.ctx.config.cacheBytes) break;
-      // Chunks touched in the last minute are probably being streamed right now.
-      if (name !== keep && e.used < recent) await this.dropCached(name);
+      if (!this.pins.has(name)) await this.dropCached(name);
     }
   }
 
@@ -197,7 +241,7 @@ export class Storage {
     if (!e) return;
     this.cache.delete(name);
     this.cacheSize -= e.size;
-    await rm(path.join(this.dir('cache'), name), { force: true }).catch(() => {});
+    await rm(path.join(this.cacheDir, name), { force: true }).catch(() => {});
   }
 
   /** Forgets a blob's Telegram messages. Call inside a transaction. */

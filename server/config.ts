@@ -12,8 +12,10 @@ export interface Config {
   tgChunk: number;
   /** Segments of 1 MiB per message sent over MTProto, where files may have up to 2000 MiB. */
   tgSegments: number;
-  /** Disk budget for decrypted Telegram chunks kept for streaming. */
+  /** Budget for decrypted Telegram chunks kept for streaming. */
   cacheBytes: number;
+  /** Where to keep them instead of the data folder, such as a tmpfs to spare the disk. */
+  cacheDir: string | null;
   /** Free disk space that uploads may never eat into. */
   reserveBytes: number;
   admin: { username: string; password: string } | null;
@@ -55,6 +57,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tgChunk: 19 * MB,
     tgSegments: 2000,
     cacheBytes: num('TELEGRAM_CACHE_MB', 1024) * MB,
+    cacheDir: env.TELEGRAM_CACHE_DIR ? path.resolve(env.TELEGRAM_CACHE_DIR) : null,
     reserveBytes: num('DISK_RESERVE_MB', 512) * MB,
     admin:
       env.ADMIN_USERNAME && env.ADMIN_PASSWORD

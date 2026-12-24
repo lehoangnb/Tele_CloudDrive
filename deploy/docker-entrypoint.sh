@@ -8,6 +8,12 @@ if [ "$(id -u)" = 0 ]; then
   if [ "$(stat -c %u:%g "$DATA_DIR")" != "$owner" ]; then
     chown -R "$owner" "$DATA_DIR"
   fi
+  if [ -n "$TELEGRAM_CACHE_DIR" ]; then
+    # Memory or a disk, which Docker may have created for root. Only the folder CloudDrive uses in it changes hands.
+    (umask 022 && mkdir -p "$TELEGRAM_CACHE_DIR")
+    mkdir -p "$TELEGRAM_CACHE_DIR/clouddrive-cache"
+    chown -R "$owner" "$TELEGRAM_CACHE_DIR/clouddrive-cache"
+  fi
   exec su-exec "$owner" node --disable-warning=ExperimentalWarning /app/server.cjs "$@"
 fi
 exec node --disable-warning=ExperimentalWarning /app/server.cjs "$@"
