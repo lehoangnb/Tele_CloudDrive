@@ -7,6 +7,9 @@ import { pieceName, seal, TelegramError } from './telegram.ts';
 import { mimeOf } from './send.ts';
 import { now } from './util.ts';
 
+/** Segments fetched at once when a file comes back to the server disk. */
+const BULK = 4;
+
 /**
  * Moves blobs between the server disk and Telegram in the background.
  * All state lives in the database, so transfers resume after a restart.
@@ -179,7 +182,7 @@ export class Worker {
     const tmp = storage.tmpPath(`blob-${blob.id}`);
     const file = await open(tmp, 'w');
     try {
-      for (const b of storage.blocks(blob.id)) {
+      for (const b of storage.blocks(blob.id, BULK)) {
         if (!this.wanted(blob.id, 'local')) break;
         const data = await storage.fetchBlock(b);
         await file.write(data, 0, data.length, b.offset);

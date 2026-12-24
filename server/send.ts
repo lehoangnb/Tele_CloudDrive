@@ -40,7 +40,8 @@ function parseRange(header: string | undefined, size: number): { start: number; 
 export interface Source {
   etag: string;
   size: number;
-  open(start: number, end: number): Promise<Readable>;
+  /** `signal` tells that nobody is waiting for the bytes any more. */
+  open(start: number, end: number, signal?: AbortSignal): Promise<Readable>;
 }
 
 interface SendOptions {
@@ -53,7 +54,7 @@ interface SendOptions {
 function blobSource(ctx: Ctx, blobId: string | null): Source {
   const blob = blobId && ctx.storage.blob(blobId);
   if (!blob) throw notFound();
-  return { etag: `"${blob.id}"`, size: blob.size, open: (start, end) => ctx.storage.open(blob, start, end) };
+  return { etag: `"${blob.id}"`, size: blob.size, open: (start, end, signal) => ctx.storage.open(blob, start, end, signal) };
 }
 
 /** A file's bytes, wherever they are stored. */
@@ -94,9 +95,13 @@ async function send(req: FastifyRequest, reply: FastifyReply, file: Source, o: S
   if (range) reply.code(206).header('content-range', `bytes ${start}-${end}/${size}`);
   reply.header('content-length', end - start + 1);
   if (req.method === 'HEAD') return reply.send();
+  // Players that jump ahead hang up, often before the first byte is there.
+  const gone = new AbortController();
+  reply.raw.once('close', () => gone.abort());
   try {
-    return await reply.send(await file.open(start, end));
+    return await reply.send(await file.open(start, end, gone.signal));
   } catch (e) {
+    if (gone.signal.aborted) throw new ApiError(499, 'aborted');
     for (const h of ['content-length', 'content-range', 'content-disposition', 'etag', 'accept-ranges']) reply.removeHeader(h);
     throw toApiError(e);
   }

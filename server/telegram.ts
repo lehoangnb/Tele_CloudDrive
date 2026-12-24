@@ -165,8 +165,11 @@ export class Telegram {
     return big.send(chatId, size, name, mime, signal);
   }
 
-  async readBig(chatId: string, messageId: number, offset: number, length: number): Promise<Buffer> {
-    return (await this.connection()).read(chatId, messageId, offset, length, this.abort.signal);
+  async readBig(chatId: string, messageId: number, offset: number, length: number, signal?: AbortSignal): Promise<Buffer> {
+    const { signal: all } = this.abort;
+    const big = await this.connection();
+    signal?.throwIfAborted();
+    return big.read(chatId, messageId, offset, length, signal ? AbortSignal.any([all, signal]) : all);
   }
 
   /** Cancels every request and rate-limit wait currently running. */
@@ -184,9 +187,9 @@ export class Telegram {
     return this.agent!.dispatcher;
   }
 
-  private async request(url: string, init: { method?: string; body?: FormData | string; headers?: Record<string, string> }, o: TgOptions, timeout: number) {
+  private async request(url: string, init: { method?: string; body?: FormData | string; headers?: Record<string, string> }, o: TgOptions, timeout: number, signal?: AbortSignal) {
     try {
-      return await fetch(url, { ...init, dispatcher: this.dispatcher(o.proxy), signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(timeout)]) });
+      return await fetch(url, { ...init, dispatcher: this.dispatcher(o.proxy), signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(timeout), ...(signal ? [signal] : [])]) });
     } catch (e) {
       const err = e as Error & { cause?: { code?: string; message?: string } };
       const why = err.name === 'TimeoutError' ? 'timeout' : err.cause?.code || err.cause?.message || err.message;
@@ -235,10 +238,11 @@ export class Telegram {
     return { messageId: msg.message_id, fileId: msg.document.file_id };
   }
 
-  async download(fileId: string, o = this.options()): Promise<Buffer> {
+  async download(fileId: string, o = this.options(), signal?: AbortSignal): Promise<Buffer> {
     const file = await this.call<{ file_path?: string }>('getFile', { file_id: fileId }, o);
     if (!file.file_path) throw new TelegramError(0, 'Telegram returned no file path');
-    const res = await this.request(`${o.apiBase.replace(/\/+$/, '')}/file/bot${o.token}/${file.file_path}`, {}, o, 15 * 60_000);
+    signal?.throwIfAborted();
+    const res = await this.request(`${o.apiBase.replace(/\/+$/, '')}/file/bot${o.token}/${file.file_path}`, {}, o, 15 * 60_000, signal);
     if (!res.ok) throw new TelegramError(res.status, `Download failed: HTTP ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
   }

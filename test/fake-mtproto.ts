@@ -1,10 +1,11 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { SEGMENT } from '../server/segments.ts';
 import { TelegramError, type BigFiles, type TgOptions } from '../server/telegram.ts';
 import type { startFakeTelegram } from './fake-telegram.ts';
 
 /** Stands in for the MTProto connection. Messages end up in the same chat the fake Bot API serves. */
 export function fakeMtproto(tg: Awaited<ReturnType<typeof startFakeTelegram>>) {
-  const state = { sessions: [] as string[], refuse: false, failWrite: 0, failEnd: 0, delayMs: 0, reads: 0, open: 0, sending: 0, revoke: null as null | (() => void) };
+  const state = { sessions: [] as string[], refuse: false, failWrite: 0, failEnd: 0, delayMs: 0, reads: 0, dropped: 0, readMs: 0, open: 0, sending: 0, revoke: null as null | (() => void) };
   const connect = async (o: TgOptions, session: string, onLost: () => void): Promise<BigFiles> => {
     if (state.refuse) throw new TelegramError(400, 'API_ID_INVALID');
     state.sessions.push(session);
@@ -44,8 +45,14 @@ export function fakeMtproto(tg: Awaited<ReturnType<typeof startFakeTelegram>>) {
           },
         };
       },
-      async read(chatId, messageId, offset, length) {
+      async read(chatId, messageId, offset, length, signal) {
         state.reads++;
+        if (state.readMs) {
+          await sleep(state.readMs, undefined, { signal }).catch((e) => {
+            state.dropped++;
+            throw e;
+          });
+        }
         if (offset % SEGMENT) throw new Error('Telegram refuses such an offset');
         const f = chatId === '-1001' && [...tg.files.values()].find((x) => x.message === messageId);
         if (!f) throw new TelegramError(400, 'The message with this file is gone');

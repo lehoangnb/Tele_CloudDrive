@@ -113,6 +113,39 @@ test('files beyond the limit are split, and ranges cross slices and pieces', asy
   await same(g.id, long);
 });
 
+test('jumping ahead drops what the old place was still loading', async () => {
+  t.config.tgSegments = 40;
+  const data = randomBytes(40 * MB);
+  const f = await t.admin.upload('jump.bin', data, { storage: 'telegram', encrypt: false });
+  t.config.tgSegments = 3;
+  const { storage } = t.ctx;
+  const blob = storage.blob(t.ctx.nodes.row(f.id)!.blob_id!)!;
+  t.mt.reads = t.mt.dropped = 0;
+  t.mt.readMs = 1500;
+
+  // One that leaves before the first byte, and one that takes over the same place right away.
+  const quit = new AbortController();
+  const gone = assert.rejects(storage.open(blob, 0, undefined, quit.signal));
+  await t.until(() => t.mt.reads === 4, 'the first blocks to be asked for');
+  quit.abort();
+  await gone;
+  const s = await storage.open(blob, 0);
+  assert.equal(t.mt.reads, 4, 'closing and asking again keeps what is on its way');
+  assert.equal(t.mt.dropped, 0);
+  const [head] = await s.take(1).toArray();
+  assert.ok(head.equals(data.subarray(0, head.length)));
+
+  t.mt.reads = 0;
+  const away = new AbortController();
+  const waiting = assert.rejects(storage.open(blob, 20 * MB, undefined, away.signal));
+  away.abort();
+  await waiting;
+  await t.until(() => t.mt.reads > 0 && t.mt.dropped === t.mt.reads, 'abandoned downloads to stop');
+  t.mt.readMs = 0;
+  const again = await t.admin.content(f.id, { range: `bytes=${20 * MB}-${22 * MB}` });
+  assert.ok(again.rawPayload.equals(data.subarray(20 * MB, 22 * MB + 1)), 'and the place can still be read');
+});
+
 test('files move between the server and Telegram', async () => {
   const data = randomBytes(2 * MB + 77);
   const f = await t.admin.upload('move.bin', data);

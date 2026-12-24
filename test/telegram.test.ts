@@ -264,3 +264,21 @@ test('each upload can choose whether it is encrypted, and new versions keep that
   await t.connectTelegram();
   assert.equal(await encrypted(f.id), false);
 });
+
+test('leaving a file stops the piece on its way', async () => {
+  const data = randomBytes(5000);
+  const f = await t.admin.upload('left.bin', data, { storage: 'telegram' });
+  await t.until(async () => (await t.admin.ok('GET', `/api/nodes/${f.id}`)).storage === 'telegram', 'the transfer');
+  const { storage } = t.ctx;
+  const { state } = t.tg;
+  state.fetched = state.dropped = 0;
+  state.fileMs = 2000;
+  const quit = new AbortController();
+  const left = assert.rejects(storage.open(storage.blob(t.ctx.nodes.row(f.id)!.blob_id!)!, 0, undefined, quit.signal));
+  await t.until(() => state.fetched === 1, 'the download to start');
+  quit.abort();
+  await left;
+  await t.until(() => state.dropped === 1, 'the download to stop');
+  state.fileMs = 0;
+  assert.deepEqual((await t.admin.content(f.id)).rawPayload, data);
+});

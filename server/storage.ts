@@ -21,18 +21,28 @@ export interface BlobRow {
   created_at: number;
 }
 
-/** What is fetched from Telegram and cached in one go: a whole small piece, or a slice of a large one. */
+/** What is fetched from Telegram and cached in one go: a whole small piece, or some segments of a large one. */
 interface Block {
   chunk: ChunkRow;
-  /** Number of the slice within a large piece. */
-  n: number;
+  /** Number of the first segment within a large piece. */
+  first: number;
   name: string;
   offset: number;
   size: number;
 }
 
-/** Segments per slice. Small enough for playback to start and jump quickly. */
-const SLICE = 4;
+interface Load {
+  file: Promise<string>;
+  /** Gives up the download. Absent once everything has arrived. */
+  stop?: AbortController;
+}
+
+/** Segments a stream fetches at once to begin with, so that jumping around does not ask for much in vain. */
+const START = 4;
+/** Segments it holds on to at most, the current one included, once it has kept going for a while. */
+const WINDOW = 12;
+/** How long an abandoned download goes on. Players often close a connection only to ask for the same place again. */
+const GRACE = 500;
 
 export class Storage {
   private ctx: Ctx;
@@ -42,7 +52,7 @@ export class Storage {
   private readonly cacheDir: string;
   /** Blocks that running streams are reading or about to read, with the number of streams. These are never evicted. */
   private pins = new Map<string, number>();
-  private loading = new Map<string, Promise<string>>();
+  private loading = new Map<string, Load>();
 
   constructor(ctx: Ctx) {
     this.ctx = ctx;
@@ -118,8 +128,8 @@ export class Storage {
     await rename(tmp, dest);
   }
 
-  /** Opens bytes start..end (inclusive). Fails before returning if the first byte is unreachable. */
-  async open(blob: BlobRow, start = 0, end = blob.size - 1): Promise<Readable> {
+  /** Opens bytes start..end (inclusive). Fails before returning if the first byte is unreachable. `signal` ends the stream early. */
+  async open(blob: BlobRow, start = 0, end = blob.size - 1, signal?: AbortSignal): Promise<Readable> {
     if (blob.size === 0) return Readable.from([]);
     if (blob.storage === 'local') {
       const s = createReadStream(this.blobPath(blob.id), { start, end });
@@ -130,33 +140,60 @@ export class Storage {
       return s;
     }
     const blocks = this.blocks(blob.id).filter((b) => b.offset <= end && b.offset + b.size > start);
-    await this.blockFile(blocks[0]);
-    return Readable.from(this.streamBlocks(blocks, start, end), { objectMode: false });
+    const stop = new AbortController();
+    const bytes = this.streamBlocks(blocks, start, end, signal ? AbortSignal.any([signal, stop.signal]) : stop.signal);
+    let first: IteratorResult<Buffer, void> | null = await bytes.next();
+    const s = new Readable({
+      read() {
+        const next = first ? Promise.resolve(first) : bytes.next();
+        first = null;
+        next.then((r) => s.push(r.done ? null : r.value), (e) => s.destroy(e));
+      },
+      // Also reached by streams nobody ever read from, which hold on to blocks all the same.
+      destroy(e, done) {
+        signal?.removeEventListener('abort', quit);
+        stop.abort();
+        bytes.return().then(() => done(e), () => done(e));
+      },
+    });
+    const quit = () => void s.destroy();
+    if (signal?.aborted) quit();
+    else signal?.addEventListener('abort', quit, { once: true });
+    return s;
   }
 
-  /** Everything a blob on Telegram consists of, in order. */
-  blocks(blobId: string): Block[] {
+  /** Everything a blob on Telegram consists of, in order. Large pieces come in blocks of `segments`. */
+  blocks(blobId: string, segments = 1): Block[] {
     return this.chunks(blobId).flatMap((chunk) => {
       const name = `${chunk.blob_id}.${chunk.idx}`;
-      if (chunk.file_id) return [{ chunk, n: 0, name, offset: chunk.offset, size: chunk.size }];
-      const step = SLICE * segmentData(!!chunk.key);
+      if (chunk.file_id) return [{ chunk, first: 0, name, offset: chunk.offset, size: chunk.size }];
+      const step = segments * segmentData(!!chunk.key);
       return Array.from({ length: Math.ceil(chunk.size / step) }, (_, n) => ({
-        chunk, n, name: `${name}.${n}`, offset: chunk.offset + n * step, size: Math.min(step, chunk.size - n * step),
+        chunk, first: n * segments, name: `${name}.s${n * segments}x${segments}`, offset: chunk.offset + n * step, size: Math.min(step, chunk.size - n * step),
       }));
     });
   }
 
-  private async *streamBlocks(blocks: Block[], start: number, end: number) {
+  private async *streamBlocks(blocks: Block[], start: number, end: number, signal: AbortSignal): AsyncGenerator<Buffer, void, undefined> {
     let held: Block[] = [];
     try {
       for (let i = 0; i < blocks.length; i++) {
         const c = blocks[i];
-        const window = blocks.slice(i, i + (c.chunk.file_id ? 2 : 3));
+        const window = [c];
+        for (const next of blocks.slice(i + 1, i + Math.min(WINDOW, START + 2 * i))) {
+          window.push(next);
+          // Whole pieces are so large that one of them is plenty.
+          if (next.chunk.file_id) break;
+        }
         this.pin(window);
         this.unpin(held);
         held = window;
-        const file = await this.blockFile(c);
-        for (const next of window.slice(1)) this.blockFile(next).catch(() => {});
+        const ready = this.blockFile(c);
+        const ahead = () => window.slice(1).forEach((next) => this.blockFile(next).catch(() => {}));
+        // Segments arrive in the order they are asked for, whereas a second whole piece would slow down the first.
+        if (!c.chunk.file_id) ahead();
+        const file = await unlessAborted(ready, signal);
+        if (c.chunk.file_id) ahead();
         yield* createReadStream(file, {
           start: Math.max(0, start - c.offset),
           end: Math.min(c.size - 1, end - c.offset),
@@ -176,19 +213,30 @@ export class Storage {
     for (const { name } of blocks) {
       const n = this.pins.get(name)! - 1;
       if (n) this.pins.set(name, n);
-      else this.pins.delete(name);
+      else {
+        this.pins.delete(name);
+        if (this.loading.get(name)?.stop) setTimeout(() => this.abandon(name), GRACE).unref();
+      }
     }
   }
 
-  async fetchBlock(b: Block): Promise<Buffer> {
-    const { chunk: c, n } = b;
+  /** Stops a download that no stream is waiting for any more, as it would slow down the ones that matter. */
+  private abandon(name: string) {
+    const load = this.loading.get(name);
+    if (!load?.stop || this.pins.has(name)) return;
+    this.loading.delete(name);
+    load.stop.abort();
+  }
+
+  async fetchBlock(b: Block, signal?: AbortSignal): Promise<Buffer> {
+    const { chunk: c, first } = b;
     let data: Buffer;
     if (c.file_id) {
-      const body = await this.ctx.telegram.download(c.file_id);
+      const body = await this.ctx.telegram.download(c.file_id, undefined, signal);
       data = c.key ? unseal(body, c.key) : body;
     } else {
-      const body = await this.ctx.telegram.readBig(c.chat_id, c.message_id, n * SLICE * SEGMENT, storedSize(b.size, !!c.key));
-      data = c.key ? openSegments(body, c.key, n * SLICE) : body;
+      const body = await this.ctx.telegram.readBig(c.chat_id, c.message_id, first * SEGMENT, storedSize(b.size, !!c.key), signal);
+      data = c.key ? openSegments(body, c.key, first) : body;
     }
     if (data.length !== b.size) throw new Error(`Chunk ${b.name} has the wrong size`);
     return data;
@@ -203,10 +251,14 @@ export class Storage {
       hit.used = now();
       return file;
     }
-    let job = this.loading.get(name);
-    if (!job) {
-      job = (async () => {
-        const data = await this.fetchBlock(b);
+    let load = this.loading.get(name);
+    if (!load) {
+      const stop = new AbortController();
+      const mine: Load = { stop, file: null! };
+      mine.file = (async () => {
+        const data = await this.fetchBlock(b, stop.signal);
+        stop.signal.throwIfAborted();
+        delete mine.stop;
         // Next to its destination, as files cannot be renamed from one file system to another.
         const tmp = `${file}.tmp`;
         this.cacheSize += data.length;
@@ -222,10 +274,14 @@ export class Storage {
         }
         this.cache.set(name, { size: data.length, used: now() });
         return file;
-      })().finally(() => this.loading.delete(name));
-      this.loading.set(name, job);
+      })().finally(() => {
+        // An abandoned download may have been replaced by a new one.
+        if (this.loading.get(name) === mine) this.loading.delete(name);
+      });
+      this.loading.set(name, mine);
+      load = mine;
     }
-    return job;
+    return load.file;
   }
 
   private async evict() {
@@ -290,4 +346,14 @@ export class Storage {
     await this.writeThumb(blobId, data);
     this.ctx.db.run('UPDATE blobs SET has_thumb=1 WHERE id=?', blobId);
   }
+}
+
+/** Waits for something shared, which goes on for the others when this one stops waiting. */
+function unlessAborted<T>(job: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const quit = () => reject(signal.reason);
+    if (signal.aborted) quit();
+    signal.addEventListener('abort', quit, { once: true });
+    job.then(resolve, reject).finally(() => signal.removeEventListener('abort', quit));
+  });
 }
