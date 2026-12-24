@@ -21,7 +21,8 @@ export function ShareDialog({ item, onClose }: { item: Pick<Item, 'id' | 'name'>
     queryFn: () => api<{ people: Person[]; links: Link[] }>('GET', `/api/nodes/${item.id}/sharing`),
   });
   const [find, setFind] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
+  /** Link whose options are open. Until the user picks one, that is the newest. */
+  const [picked, setEditing] = useState<string | null>();
   const found = useQuery({
     queryKey: ['people', find],
     queryFn: () => api<Omit<Person, 'role'>[]>('GET', `/api/people?q=${encodeURIComponent(find)}`),
@@ -29,6 +30,7 @@ export function ShareDialog({ item, onClose }: { item: Pick<Item, 'id' | 'name'>
   });
   const change = (fn: () => Promise<unknown>) => attempt(async () => (await fn(), refresh()));
   const people = q.data?.people ?? [];
+  const editing = picked === undefined ? q.data?.links[0]?.id : picked;
   const candidates = found.data?.filter((c) => !people.some((x) => x.id === c.id));
 
   return (
@@ -91,6 +93,7 @@ export function ShareDialog({ item, onClose }: { item: Pick<Item, 'id' | 'name'>
         </ul>
         <Button icon={Plus} kind={q.data?.links.length ? 'quiet' : 'primary'} onClick={() => void change(async () => {
           const l = await api<Link>('POST', `/api/nodes/${item.id}/links`, {});
+          setEditing(l.id);
           await copyText(linkUrl(l), 'linkCopied');
         })}>
           {t('createLink')}
