@@ -29,6 +29,7 @@ interface JoinedRow extends NodeRow {
   storage: 'local' | 'telegram' | null;
   target: 'local' | 'telegram' | null;
   last_error: string | null;
+  encrypt: number | null;
   has_thumb: number | null;
   sent: number | null;
   owner_name: string;
@@ -117,7 +118,7 @@ export class Nodes {
 
   private select(userId: string, where: string, params: (string | number | null)[], tail = '', prefix = ''): JoinedRow[] {
     return this.ctx.db.all<JoinedRow>(
-      `${prefix} SELECT n.*, b.storage, b.target, b.last_error, b.has_thumb, u.name owner_name,
+      `${prefix} SELECT n.*, b.storage, b.target, b.last_error, b.encrypt, b.has_thumb, u.name owner_name,
         CASE WHEN b.target IS NOT NULL THEN (SELECT COALESCE(SUM(size),0) FROM blob_chunks WHERE blob_id=b.id) END sent,
         EXISTS(SELECT 1 FROM stars WHERE user_id=?1 AND node_id=n.id) starred,
         EXISTS(SELECT 1 FROM shares WHERE node_id=n.id) shared,
@@ -144,6 +145,9 @@ export class Nodes {
       shared: role === 'owner' && !!r.shared,
       hasLink: role === 'owner' && !!r.has_link,
       storage: r.mount_id && r.type === 'file' ? ('external' as const) : r.storage,
+      /** Only files on Telegram, or on their way there, can be encrypted. */
+      encrypted:
+        !!r.blob_id && (r.storage === 'telegram' || r.target === 'telegram') && this.ctx.storage.encrypted({ id: r.blob_id, encrypt: r.encrypt }),
       external: !!r.mount_id,
       mount: !!r.is_mount,
       target: r.target,

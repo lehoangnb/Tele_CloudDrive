@@ -17,6 +17,8 @@ export interface Item {
   shared: boolean;
   hasLink: boolean;
   storage: StorageKind | 'external' | null;
+  /** Encrypted on Telegram, or about to be. Files kept elsewhere never are. */
+  encrypted: boolean;
   /** Inside a folder on another machine. */
   external: boolean;
   /** The connected folder itself. */

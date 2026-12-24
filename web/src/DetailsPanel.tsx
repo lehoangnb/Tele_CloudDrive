@@ -38,6 +38,7 @@ export function DetailsPanel({ item, count, onClose }: { item: Item | null; coun
                     : t(item.storage!)}
                   {item.target && item.transferError && <small className="field-error">{t('transferRetrying', { e: item.transferError })}</small>}
                 </dd>
+                <dt>{t('encryption')}</dt><dd>{t(item.encrypted ? 'encryptedYes' : 'encryptedNo')}</dd>
               </>
             ) : (
               d?.stats && (

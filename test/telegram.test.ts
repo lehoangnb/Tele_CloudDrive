@@ -222,6 +222,7 @@ test('deleting a user drops the unfinished uploads they had on Telegram', async 
 
 test('each upload can choose whether it is encrypted, and new versions keep that choice', async () => {
   const last = () => [...t.tg.files.values()].at(-1)!;
+  const encrypted = async (id: string) => (await t.admin.ok('GET', `/api/nodes/${id}`)).encrypted;
   assert.equal((await t.admin.ok('GET', '/api/me')).encrypt, true);
   const small = await t.admin.upload('note.txt', Buffer.from('hello group'), { storage: 'telegram', encrypt: false });
   await settled(small.id, 'telegram');
@@ -231,10 +232,12 @@ test('each upload can choose whether it is encrypted, and new versions keep that
   await t.admin.upload('ignored', Buffer.from('second version'), { storage: 'telegram', replaceId: small.id });
   await settled(small.id, 'telegram');
   assert.equal(last().data.toString(), 'second version');
+  assert.equal(await encrypted(small.id), false);
 
   const data = randomBytes(1500);
   const big = await t.admin.upload('clip.mp4', data, { storage: 'telegram', encrypt: false });
   assert.equal(last().name, 'clip.mp4.part003');
+  assert.equal(await encrypted(big.id), false);
   assert.deepEqual((await t.admin.content(big.id)).rawPayload, data);
 
   await t.connectTelegram({ encrypt: false });
@@ -243,6 +246,7 @@ test('each upload can choose whether it is encrypted, and new versions keep that
     const f = await t.admin.upload('secret.bin', secret, { storage: 'telegram', encrypt: true });
     await settled(f.id, 'telegram');
     assert.match(last().name, /^[\w-]{16}\.\d+\.bin$/);
+    assert.equal(await encrypted(f.id), true);
     assert.equal(last().data.includes(secret.subarray(-16)), false);
     assert.deepEqual((await t.admin.content(f.id)).rawPayload, secret);
   }
@@ -253,7 +257,10 @@ test('each upload can choose whether it is encrypted, and new versions keep that
   for (const storage of ['local', 'telegram']) {
     await t.admin.ok('POST', '/api/actions/storage', { ids: [f.id], storage });
     await settled(f.id, storage);
+    assert.equal(await encrypted(f.id), false);
   }
   assert.equal(last().data.toString(), 'back and forth');
+  // Without a recorded choice the pieces themselves tell, whatever the default is now.
   await t.connectTelegram();
+  assert.equal(await encrypted(f.id), false);
 });
