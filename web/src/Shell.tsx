@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Clock, Download, FilePlus2, FolderPlus, FolderUp, HardDrive, Languages, Link2, LogOut, Menu, Monitor, Moon, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
+import { Clock, Download, FilePlus2, FolderPlus, FolderUp, HardDrive, Keyboard, Languages, Link2, LogOut, Menu, Monitor, Moon, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { act, api, queryClient, refresh, type Listing, type Me, type StorageKind } from './api';
@@ -8,7 +8,8 @@ import { bytes } from './format';
 import { getLang, setLang, t, type Key } from './i18n';
 import { setTheme, useTheme, type Theme } from './theme';
 import { useInstall } from './pwa';
-import { attempt, Check, IconButton, Logo, openMenu, Segments, toast } from './ui';
+import { showShortcuts, ShortcutsLayer } from './Shortcuts';
+import { attempt, Check, IconButton, keysTaken, Logo, openMenu, Segments, toast } from './ui';
 import { readDrop, readInput } from './uploads';
 import { UploadTray } from './UploadTray';
 
@@ -88,9 +89,11 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
     e.target.value = '';
   };
 
+  // Only where what is added will show up.
+  const here = loc.pathname === '/' || !!target.id;
   const uploadItems = () => [
-    { label: t('uploadFiles'), icon: Upload, run: () => pick(files.current!) },
-    { label: t('uploadFolder'), icon: FolderUp, run: () => pick(folder.current!) },
+    { label: t('uploadFiles'), icon: Upload, keys: here ? 'U' : undefined, run: () => pick(files.current!) },
+    { label: t('uploadFolder'), icon: FolderUp, keys: here ? 'Shift+U' : undefined, run: () => pick(folder.current!) },
   ];
   const newMenu = (el: Element) =>
     openMenu(
@@ -98,11 +101,32 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
       [
         ...uploadItems(),
         'line',
-        { label: t('newFolder'), icon: FolderPlus, run: () => newFolder(target.id) },
-        { label: t('newTextFile'), icon: FilePlus2, run: () => newTextFile(target.id, me) },
+        { label: t('newFolder'), icon: FolderPlus, keys: here ? 'N' : undefined, run: () => newFolder(target.id) },
+        { label: t('newTextFile'), icon: FilePlus2, keys: here ? 'T' : undefined, run: () => newTextFile(target.id, me) },
       ],
       'left',
     );
+
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || keysTaken(e)) return;
+    const key = e.key.toLowerCase();
+    let run: (() => void) | undefined;
+    if (key === '?') run = showShortcuts;
+    else if (!here) return;
+    else if (key === 'u') run = () => pick(e.shiftKey ? folder.current! : files.current!);
+    else if (e.shiftKey) return;
+    else if (key === 'n') run = () => newFolder(target.id);
+    else if (key === 't') run = () => newTextFile(target.id, me);
+    if (!run) return;
+    e.preventDefault();
+    run();
+  };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => keys.current(e);
+    addEventListener('keydown', h);
+    return () => removeEventListener('keydown', h);
+  }, []);
 
   const saveTo = (kind: StorageKind) => {
     queryClient.setQueryData<Me>(['me'], { ...me, defaultStorage: kind });
@@ -197,13 +221,13 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
           <div><Upload size={34} /><strong>{t('dropHere', { name: target.name })}</strong></div>
         </div>
       )}
-      {/* Only where the uploaded files will show up. */}
-      {(loc.pathname === '/' || target.id) && (
+      {here && (
         <button className="fab" title={t('upload')} aria-label={t('upload')} aria-haspopup="menu" onClick={(e) => openMenu(e.currentTarget, uploadItems())}>
           <Upload size={24} strokeWidth={2.2} />
         </button>
       )}
       <UploadTray />
+      <ShortcutsLayer />
     </div>
   );
 }
@@ -277,6 +301,7 @@ function UserMenu({ me }: { me: Me }) {
           { heading: `${me.name} · @${me.username}` },
           { label: t('settings'), icon: UserRound, run: () => void nav('/account') },
           ...(me.role === 'admin' ? [{ label: t('admin'), icon: ShieldCheck, run: () => void nav('/admin') }] : []),
+          { label: t('shortcuts'), icon: Keyboard, keys: '?', run: showShortcuts },
           ...(install ? [{ label: t('installApp'), icon: Download, run: install }] : []),
           'line',
           {

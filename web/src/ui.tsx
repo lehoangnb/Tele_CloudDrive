@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { errorText } from './api';
 import { t, type Key } from './i18n';
 
-function createStore<T>(initial: T) {
+export function createStore<T>(initial: T) {
   let value = initial;
   const listeners = new Set<() => void>();
   return {
@@ -88,7 +88,9 @@ function Toasts() {
 export interface MenuItem {
   label: string;
   icon?: LucideIcon;
-  run: () => void;
+  run: (e: { shiftKey: boolean }) => void;
+  /** Shortcut that does the same. */
+  keys?: string;
   danger?: boolean;
   checked?: boolean;
 }
@@ -152,19 +154,28 @@ function MenuLayer() {
             role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
             aria-checked={it.checked}
             className={it.danger ? 'is-danger' : ''}
-            onClick={() => {
+            onClick={(e) => {
               menu.set(null);
-              it.run();
+              it.run(e);
             }}
           >
             {it.icon && <it.icon size={17} />}
             <span>{it.label}</span>
+            {it.keys && <Keys of={it.keys} />}
           </button>
         ),
       )}
     </div>
   );
 }
+
+// ---- keyboard ----
+
+/** Keys belong to whatever is being typed in, or to the dialog or menu on top of the page. */
+export const keysTaken = (e: KeyboardEvent) =>
+  e.isComposing || e.defaultPrevented || !!(e.target as Element).closest?.('input,textarea,select,dialog,.menu') || !!document.querySelector('dialog[open]');
+
+export const Keys = ({ of }: { of: string }) => <kbd className="keys">{of}</kbd>;
 
 // ---- dialogs ----
 
@@ -211,17 +222,19 @@ interface AskState {
   text?: string;
   input?: { label: string; value: string; selectBase?: boolean };
   choices: { id: string; label: string; kind?: 'primary' | 'danger' }[];
+  /** Lets Enter give the first answer right away. */
+  ready?: boolean;
   submit?: (value: string) => Promise<unknown>;
   done: (r: { id: string; value: string } | null) => void;
 }
 const ask = createStore<AskState | null>(null);
 
-export function choose(o: Pick<AskState, 'title' | 'text' | 'choices'>): Promise<string | null> {
+export function choose(o: Pick<AskState, 'title' | 'text' | 'choices' | 'ready'>): Promise<string | null> {
   return new Promise((r) => ask.set({ ...o, done: (x) => r(x?.id ?? null) }));
 }
 
-export const confirm = (title: string, text: string, label: string) =>
-  choose({ title, text, choices: [{ id: 'yes', label, kind: 'danger' }] }).then((r) => r === 'yes');
+export const confirm = (title: string, text: string, label: string, ready = false) =>
+  choose({ title, text, ready, choices: [{ id: 'yes', label, kind: 'danger' }] }).then((r) => r === 'yes');
 
 /** Asks for one line of text and keeps the dialog open, with the reason, until `submit` succeeds. */
 export function promptFor(o: { title: string; label: string; value: string; action: string; selectBase?: boolean; submit: (v: string) => Promise<unknown> }) {
@@ -244,7 +257,9 @@ function AskDialog({ a }: { a: AskState }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const buttons = useRef<HTMLSpanElement>(null);
   useEffect(() => {
+    if (a.ready) buttons.current?.querySelector<HTMLElement>('[type=submit]')?.focus();
     const el = input.current;
     if (!el) return;
     el.focus();
@@ -273,14 +288,14 @@ function AskDialog({ a }: { a: AskState }) {
       onClose={() => finish(null)}
       onSubmit={() => !busy && void pick(a.choices[0].id)}
       footer={
-        <>
+        <span className="answers" ref={buttons}>
           <Button onClick={() => finish(null)}>{t('cancel')}</Button>
           {a.choices.map((c, i) => (
             <Button key={c.id} kind={c.kind} busy={busy} type={i === 0 ? 'submit' : 'button'} onClick={i === 0 ? undefined : () => void pick(c.id)}>
               {c.label}
             </Button>
           ))}
-        </>
+        </span>
       }
     >
       {a.text && <p>{a.text}</p>}

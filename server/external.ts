@@ -607,6 +607,17 @@ export class External {
     if (problem) throw problem;
   }
 
+  /** Deletes items for good in one go. They pass through the trash, so what fails to go away can still be found there. */
+  async erase(user: User, ids: string[]) {
+    const { nodes } = this.ctx;
+    const items = ids.map((id) => nodes.need(user, id, 'owner'));
+    for (const n of items) this.refuseRoot(n);
+    nodes.trash(user, items.filter((n) => !n.mount_id).map((n) => n.id));
+    for (const n of items) if (n.mount_id) await this.trash(user, n.id);
+    // An item inside another one of the list goes with it.
+    await this.purge(ids.flatMap((id) => nodes.row(id) ?? []).filter((n) => n.trash_root === n.id));
+  }
+
   private async wipe(remote: Remote, path: RemotePath, e: Entry): Promise<void> {
     if (e.type === 'file' || e.link) return remote.unlink(path, e.link);
     for (const c of await remote.list(path, true)) await this.wipe(remote, [...path, c.name], c);

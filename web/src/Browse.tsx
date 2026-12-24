@@ -3,14 +3,14 @@ import { ArrowUpDown, ChevronRight, Clock, Copy, Download, FolderInput, FolderOp
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { act, api, ApiFailure, downloadItems, errorText, refresh, type Item, type Listing, type Me } from './api';
-import { changeStorage, dragIds, inBackground, isInternalDrag, moveInto, renameItem, setDrag, starItems, trashItems, uploadVersion } from './actions';
+import { changeStorage, clipboardFull, dragIds, inBackground, isInternalDrag, moveInto, pasteInto, renameItem, setDrag, starItems, toClipboard, trashItems, uploadVersion } from './actions';
 import { DetailsPanel } from './DetailsPanel';
 import { t, type Key } from './i18n';
 import { ItemList, sortItems, type Sort } from './ItemList';
 import { FolderPicker } from './FolderPicker';
 import { Preview } from './Preview';
 import { ShareDialog } from './ShareDialog';
-import { attempt, Button, confirm, Empty, IconButton, LoadError, openMenu, openMenuAt, toast, type MenuEntry } from './ui';
+import { attempt, Button, confirm, Empty, IconButton, keysTaken, LoadError, openMenu, openMenuAt, toast, type MenuEntry } from './ui';
 
 /** Connected folders are managed in the administration pages and stay where they are. */
 const movable = (list: Item[]) => list.every((i) => i.role !== 'viewer' && !i.mount);
@@ -39,15 +39,18 @@ export function Browse({ me }: { me: Me }) {
   const shared = !!q.data && q.data.role !== 'owner';
   const crumbs = q.data?.crumbs ?? [];
   const canAdd = q.data?.role !== 'viewer';
+  const top = shared ? '/view/shared' : '/';
   return (
     <Explorer
       key={id}
       me={me}
       query={q}
       items={q.data?.items}
+      folder={q.data && canAdd ? id || null : undefined}
+      up={!id ? undefined : crumbs.length > 1 ? `/folder/${crumbs.at(-2)!.id}` : top}
       title={
         <nav className="crumbs" aria-label={t('location')}>
-          <Crumb to={shared ? '/view/shared' : '/'} drop={shared ? undefined : null} last={!crumbs.length}>{t(shared ? 'sharedWithMe' : 'myDrive')}</Crumb>
+          <Crumb to={top} drop={shared ? undefined : null} last={!crumbs.length}>{t(shared ? 'sharedWithMe' : 'myDrive')}</Crumb>
           {crumbs.map((c, i) => (
             <Crumb key={c.id} to={`/folder/${c.id}`} drop={canAdd ? c.id : undefined} last={i === crumbs.length - 1}>{c.name}</Crumb>
           ))}
@@ -168,6 +171,10 @@ interface ExplorerProps {
   note?: ReactNode;
   empty: ReactNode;
   trash?: boolean;
+  /** Where pasted items go; undefined where nothing can be added. */
+  folder?: string | null;
+  /** The page one level up. */
+  up?: string;
   /** The server already returns the meaningful order (recent, trash, search). */
   fixedOrder?: boolean;
 }
@@ -227,15 +234,28 @@ function Explorer(p: ExplorerProps) {
       await refresh();
     });
   const destroy = async (list: Item[]) => {
-    if (!(await confirm(t('confirmDelete', { n: list.length }), t('cannotUndo'), t('deleteForever')))) return;
-    await attempt(async () => (await act('delete', list.map((i) => i.id), {}, inBackground), refresh()));
+    const names = `${list.slice(0, 4).map((i) => i.name).join(', ')}${list.length > 4 ? '…' : ''}`;
+    if (!(await confirm(t('confirmDelete', { n: list.length }), `${names}\n${t('cannotUndo')}`, t('deleteForever'), true))) return;
+    await attempt(async () => {
+      await act('delete', list.map((i) => i.id), { skipTrash: !trash }, inBackground);
+      toast(t('deletedN', { n: list.length }));
+      await refresh();
+    });
+  };
+  /** Holding Shift skips the trash. Only owners may do that, since nobody could bring the items back. */
+  const remove = (list: Item[], forever: boolean) => {
+    if (trash) return destroy(list);
+    if (loc.pathname === '/view/shared' || !movable(list)) return;
+    if (!forever) return trashItems(list);
+    if (list.every((i) => i.role === 'owner')) return destroy(list);
+    toast(t('deleteOwnerOnly'), { error: true });
   };
 
   function menuFor(list: Item[]): MenuEntry[] {
     if (trash) {
       return [
-        { label: t('restore'), icon: RotateCcw, run: () => void restore(list) },
-        { label: t('deleteForever'), icon: Trash2, danger: true, run: () => void destroy(list) },
+        { label: t('restore'), icon: RotateCcw, keys: 'R', run: () => void restore(list) },
+        { label: t('deleteForever'), icon: Trash2, keys: 'Delete', danger: true, run: () => void destroy(list) },
       ];
     }
     const one = list.length === 1 ? list[0] : null;
@@ -243,21 +263,21 @@ function Explorer(p: ExplorerProps) {
     const editable = list.every((i) => i.role !== 'viewer');
     const starred = list.every((i) => i.starred);
     const out: MenuEntry[] = [];
-    if (one) out.push({ label: t('open'), icon: FolderOpen, run: () => open(one) });
-    out.push({ label: t('download'), icon: Download, run: () => void attempt(() => downloadItems(list)) });
-    if (one && owned) out.push({ label: t('share'), icon: Share2, run: () => setSharing(one) });
+    if (one) out.push({ label: t('open'), icon: FolderOpen, keys: 'Enter', run: () => open(one) });
+    out.push({ label: t('download'), icon: Download, keys: 'D', run: () => void attempt(() => downloadItems(list)) });
+    if (one && owned) out.push({ label: t('share'), icon: Share2, keys: 'L', run: () => setSharing(one) });
     out.push('line');
-    if (one && editable) out.push({ label: t('rename'), icon: Pencil, run: () => renameItem(one) });
-    if (movable(list)) out.push({ label: t('move'), icon: FolderInput, run: () => setPlacing({ items: list, action: 'move' }) });
-    out.push({ label: t('makeCopy'), icon: Copy, run: () => setPlacing({ items: list, action: 'copy' }) });
-    out.push({ label: t(starred ? 'unstar' : 'star'), icon: starred ? StarOff : Star, run: () => void starItems(list, !starred) });
+    if (one && editable) out.push({ label: t('rename'), icon: Pencil, keys: 'F2', run: () => renameItem(one) });
+    if (movable(list)) out.push({ label: t('move'), icon: FolderInput, keys: 'M', run: () => setPlacing({ items: list, action: 'move' }) });
+    out.push({ label: t('makeCopy'), icon: Copy, keys: 'C', run: () => setPlacing({ items: list, action: 'copy' }) });
+    out.push({ label: t(starred ? 'unstar' : 'star'), icon: starred ? StarOff : Star, keys: 'S', run: () => void starItems(list, !starred) });
     if (one?.type === 'file' && editable) out.push({ label: t('uploadVersion'), icon: Upload, run: () => uploadVersion(one, me) });
     if (owned && me.telegram && !list.some((i) => i.external)) {
       const at = (kind: string) => list.every((i) => i.type === 'file' && (i.target ?? i.storage) === kind);
       if (!at('telegram')) out.push({ label: t('moveToTelegram'), icon: Send, run: () => void changeStorage(list, 'telegram') });
       if (!at('local')) out.push({ label: t('moveToLocal'), icon: HardDrive, run: () => void changeStorage(list, 'local') });
     }
-    if (one) out.push({ label: t('details'), icon: Info, run: () => (setSelected(new Set([one.id])), setDetails(true)) });
+    if (one) out.push({ label: t('details'), icon: Info, keys: 'I', run: () => (setSelected(new Set([one.id])), setDetails(true)) });
     out.push('line');
     if (loc.pathname === '/view/shared') {
       out.push({
@@ -269,7 +289,7 @@ function Explorer(p: ExplorerProps) {
         }),
       });
     } else if (movable(list)) {
-      out.push({ label: t('toTrash'), icon: Trash2, danger: true, run: () => void trashItems(list) });
+      out.push({ label: t('toTrash'), icon: Trash2, keys: 'Delete', danger: true, run: (e) => void remove(list, e.shiftKey) });
     }
     if (out.at(-1) === 'line') out.pop();
     return out;
@@ -286,18 +306,29 @@ function Explorer(p: ExplorerProps) {
     else openMenuAt(at.x, at.y, menuFor(list));
   };
 
-  // Keyboard shortcuts act on the selection, except while typing or in a dialog.
+  // Keyboard shortcuts act on the selection, or else on the item that has the focus.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
-    if ((e.target as Element).closest('input,textarea,select,dialog,.menu') || document.querySelector('dialog[open]')) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+    if (keysTaken(e)) return;
+    const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.item')?.dataset.id;
+    const list = picked.length ? picked : (items?.filter((i) => i.id === focused) ?? []);
+    const one = list.length === 1 ? list[0] : null;
+    const key = e.key.toLowerCase();
+    const run = (job: () => unknown) => {
       e.preventDefault();
-      setSelected(new Set(items?.map((i) => i.id)));
+      if (!e.repeat) void job();
+    };
+    if (e.ctrlKey || e.metaKey) {
+      if (e.altKey || e.shiftKey) return;
+      if (key === 'a') run(() => setSelected(new Set(items?.map((i) => i.id))));
+      else if (trash || getSelection()?.toString()) return;
+      else if (key === 'c' && list.length) run(() => toClipboard(list, 'copy'));
+      else if (key === 'x' && list.length && movable(list)) run(() => toClipboard(list, 'move'));
+      else if (key === 'v' && clipboardFull()) run(() => (p.folder === undefined ? toast(t('pasteNowhere'), { error: true }) : pasteInto(p.folder)));
+    } else if (e.altKey) {
+      if (e.key === 'ArrowUp' && p.up) run(() => nav(p.up!));
     } else if (e.key === 'Escape') setSelected(new Set());
-    else if (e.key === 'Delete' && picked.length) {
-      if (trash) void destroy(picked);
-      else if (loc.pathname !== '/view/shared' && movable(picked)) void trashItems(picked);
-    } else if (e.key === 'F2' && picked.length === 1 && !trash && picked[0].role !== 'viewer') renameItem(picked[0]);
+    else if (e.key === 'Delete' && list.length) run(() => remove(list, e.shiftKey));
     else if (/^Arrow/.test(e.key)) {
       const all = [...document.querySelectorAll<HTMLElement>('.item')];
       const at = all.indexOf(document.activeElement as HTMLElement);
@@ -315,7 +346,22 @@ function Explorer(p: ExplorerProps) {
         next = row[0]?.i ?? at;
       }
       all[next]?.focus();
-    }
+    } else if (e.shiftKey) return;
+    else if (key === 'v') run(() => setMode(mode === 'grid' ? 'list' : 'grid'));
+    else if (key === 'i') {
+      run(() => {
+        if (!details && one) setSelected(new Set([one.id]));
+        setDetails(!details);
+      });
+    } else if (!list.length) return;
+    else if (trash) {
+      if (key === 'r') run(() => restore(list));
+    } else if (e.key === 'F2' && one && one.role !== 'viewer') run(() => renameItem(one));
+    else if (key === 'd') run(() => attempt(() => downloadItems(list)));
+    else if (key === 's') run(() => starItems(list, !list.every((i) => i.starred)));
+    else if (key === 'l' && one?.role === 'owner') run(() => setSharing(one));
+    else if (key === 'c') run(() => setPlacing({ items: list, action: 'copy' }));
+    else if (key === 'm' && movable(list)) run(() => setPlacing({ items: list, action: 'move' }));
   };
   useEffect(() => {
     const h = (e: KeyboardEvent) => keys.current(e);
@@ -358,7 +404,7 @@ function Explorer(p: ExplorerProps) {
                   {loc.pathname !== '/view/shared' && movable(picked) && (
                     <>
                       <IconButton icon={FolderInput} label={t('move')} onClick={() => setPlacing({ items: picked, action: 'move' })} />
-                      <IconButton icon={Trash2} label={t('toTrash')} onClick={() => void trashItems(picked)} />
+                      <IconButton icon={Trash2} label={t('toTrashHint')} onClick={(e) => void remove(picked, e.shiftKey)} />
                     </>
                   )}
                   <IconButton icon={MoreVertical} label={t('more')} onClick={(e) => openMenu(e.currentTarget, menuFor(picked))} />

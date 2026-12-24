@@ -366,7 +366,8 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
             for (const id of ids.filter(away)) await external.restore(req.user, id);
             break;
           case 'delete':
-            await external.purge(ids.map((id) => nodes.needTrashed(req.user, id)));
+            if (b.skipTrash === true) await external.erase(req.user, ids);
+            else await external.purge(ids.map((id) => nodes.needTrashed(req.user, id)));
             break;
           default:
             throw notFound();

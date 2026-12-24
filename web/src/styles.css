@@ -328,6 +328,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .menu [aria-checked='true'] { font-weight: 600; background: var(--select); }
 .menu .is-danger, .menu .is-danger svg { color: var(--danger); }
 .menu hr { margin: 6px 4px; border: 0; border-top: 1px solid var(--line); }
+.keys { flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; font-family: inherit; font-size: 12px; font-weight: 500; line-height: 19px; color: var(--muted); white-space: nowrap; }
+.menu .keys { margin-left: auto; }
+.shortcuts { columns: 2 240px; column-gap: 32px; }
+.shortcuts section { break-inside: avoid; padding-bottom: 14px; }
+.shortcuts dl { margin: 0; font-size: 13.5px; }
+.shortcuts dl div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.shortcuts dd { display: flex; gap: 4px; margin: 0; }
+.answers { display: contents; }
 .menu-heading { padding: 7px 11px; font-size: 13px; color: var(--muted); }
 
 .toasts { position: fixed; inset: auto auto 22px 50%; translate: -50% 0; margin: 0; padding: 0; border: 0; background: none; overflow: visible; width: max-content; max-width: calc(100vw - 24px); }
@@ -612,6 +620,7 @@ summary { cursor: pointer; font-weight: 500; padding-block: 4px; }
   .stage:has(.office, .paper, .pdf) { padding-bottom: 72px; }
 }
 @media (hover: none) {
+  .menu .keys { display: none; }
   .grid-files .tick, .grid-folders .tick { opacity: 0; }
   .item.is-selected .tick { opacity: 1; }
   .grid-folders .item:not(.is-selected) .kind { visibility: visible !important; }

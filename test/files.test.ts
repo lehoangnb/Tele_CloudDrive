@@ -115,6 +115,26 @@ test('trash: restore, nested items, permanent delete removes bytes only when unu
   await t.until(() => !existsSync(t.ctx.storage.blobPath(blob)), 'bytes to be deleted');
 });
 
+test('deleting without the trash is for owners and leaves nothing behind', async () => {
+  const { id: dir } = await t.admin.ok('POST', '/api/folders', { name: 'Gone' });
+  const inside = await t.admin.upload('inside.txt', Buffer.from('inside'), { parentId: dir });
+  const kept = await t.admin.upload('kept.txt', Buffer.from('kept'));
+  const blob = t.ctx.nodes.row(inside.id)!.blob_id!;
+  const eve = await t.user('eve');
+  await t.admin.ok('PUT', `/api/nodes/${dir}/shares/${eve.id}`, { role: 'editor' });
+  await eve.fails('forbidden', 'POST', '/api/actions/delete', { ids: [inside.id], skipTrash: true });
+  await t.admin.fails('not_found', 'POST', '/api/actions/delete', { ids: [kept.id] });
+  await t.admin.fails('not_found', 'POST', '/api/actions/delete', { ids: [kept.id, 'nothing'], skipTrash: true });
+  assert.equal(t.ctx.nodes.row(kept.id)!.trashed_at, null, 'nothing happens unless all of it can');
+
+  const before = (await t.admin.ok('GET', '/api/view/trash')).length;
+  await t.admin.ok('POST', '/api/actions/delete', { ids: [dir, inside.id], skipTrash: true });
+  assert.equal(t.ctx.nodes.row(dir), undefined);
+  assert.equal(t.ctx.nodes.row(inside.id), undefined);
+  assert.equal((await t.admin.ok('GET', '/api/view/trash')).length, before);
+  await t.until(() => !existsSync(t.ctx.storage.blobPath(blob)), 'bytes to be deleted');
+});
+
 test('search ignores Vietnamese diacritics and treats % literally', async () => {
   await t.admin.upload('Báo cáo Đà Nẵng.docx', Buffer.from('x'));
   assert.deepEqual(names(await t.admin.ok('GET', '/api/search?q=da%20nang%20bao')), ['Báo cáo Đà Nẵng.docx']);

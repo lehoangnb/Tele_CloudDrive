@@ -72,6 +72,26 @@ export async function saveText(name: string, text: string, o: { parentId: string
   return api<Item>('POST', `/api/uploads/${up.id}/finish`);
 }
 
+// ---- cut, copy and paste ----
+
+let clipboard: { ids: string[]; action: 'move' | 'copy' } | null = null;
+export const clipboardFull = () => !!clipboard;
+
+export function toClipboard(items: Item[], action: 'move' | 'copy') {
+  clipboard = { ids: items.map((i) => i.id), action };
+  toast(t(action === 'move' ? 'cutN' : 'copyReadyN', { n: items.length }));
+}
+
+export const pasteInto = (parentId: string | null) =>
+  attempt(async () => {
+    const held = clipboard;
+    if (!held) return;
+    await act(held.action, held.ids, { parentId }, inBackground);
+    if (held.action === 'move' && clipboard === held) clipboard = null;
+    toast(t(held.action === 'move' ? 'movedN' : 'copiedN', { n: held.ids.length }));
+    await refresh();
+  });
+
 // ---- creating and organising ----
 
 export const newFolder = (parentId: string | null) =>

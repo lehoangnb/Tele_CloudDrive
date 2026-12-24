@@ -9,6 +9,7 @@ Kho tệp cá nhân kiểu Google Drive / Dropbox, chạy trên máy chủ Linux
 - **Xem trước** ảnh, video, nhạc, PDF, văn bản, Word, Excel, PowerPoint; sửa tệp văn bản ngay trên web. Tệp Office được hiển thị ngay trong trình duyệt, không gửi đi đâu. Định dạng cũ `.doc` và `.ppt` chưa xem trước được.
 - **Xem danh sách tệp trong tệp nén** mà không cần giải nén: `.zip`, `.rar`, `.7z`, `.tar`, `.tar.gz`, `.tar.zst`. Chưa hỗ trợ `.xz`, `.bz2` và `.iso`.
 - **Chia sẻ** với người dùng khác (xem / chỉnh sửa) hoặc bằng link công khai có mật khẩu, ngày hết hạn, giới hạn lượt tải.
+- **Phím tắt** cho hầu hết thao tác: nhấn `?` để xem danh sách. `Delete` bỏ vào thùng rác, `Shift+Delete` (hoặc giữ Shift khi bấm nút xoá) xoá vĩnh viễn sau khi hỏi lại; chỉ chủ sở hữu mới xoá vĩnh viễn được.
 - **Telegram làm nơi lưu trữ**: chọn cho từng tệp, thư mục hoặc mặc định; chuyển qua lại với máy chủ bất cứ lúc nào.
 - **Thư mục ngoài**: dùng thư mục có sẵn trên máy khác hoặc ngay trên máy chủ qua SSH hay Samba; tệp giữ nguyên chỗ, không mã hoá, không đổi quyền.
 - **Quản trị**: người dùng, dung lượng từng người, hàng đợi chuyển tệp, cài đặt chung, sao lưu và khôi phục.

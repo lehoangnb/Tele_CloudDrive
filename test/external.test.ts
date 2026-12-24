@@ -188,6 +188,7 @@ for (const s of servers) {
       await t.admin.ok('PATCH', `/api/nodes/${m.folder}`, { name: 'Tên khác' });
       assert.equal((await t.admin.content(f.id)).body, 'n');
       await t.admin.fails('external_root', 'POST', '/api/actions/trash', { ids: [m.folder] });
+      await t.admin.fails('external_root', 'POST', '/api/actions/delete', { ids: [m.folder], skipTrash: true });
       await t.admin.fails('external_root', 'POST', '/api/actions/move', { ids: [m.folder], parentId: (await mount('Other')).folder });
       await t.admin.fails('move_into_self', 'POST', '/api/actions/move', { ids: [dir], parentId: deep });
     });
@@ -215,6 +216,13 @@ for (const s of servers) {
       await t.admin.ok('DELETE', '/api/trash');
       assert.equal(await m.over.trash(), 0);
       assert.deepEqual(await m.over.names(), ['D']);
+
+      const { id: gone } = await t.admin.ok('POST', '/api/folders', { parentId: m.folder, name: 'Gone' });
+      const inside = await t.admin.upload('inside', Buffer.from('i'), { parentId: gone });
+      await t.admin.ok('POST', '/api/actions/delete', { ids: [gone, inside.id], skipTrash: true });
+      assert.equal(await m.over.trash(), 0);
+      assert.deepEqual(await m.over.names(), ['D']);
+      assert.equal(t.ctx.nodes.row(inside.id), undefined);
     });
 
     test('moves between storages keep links, stars and history', async () => {
