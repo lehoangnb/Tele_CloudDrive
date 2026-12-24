@@ -165,6 +165,11 @@ const S = {
   keysView: ['Xem và tìm', 'View and search'],
   keysUp: ['Lên thư mục cha', 'Go up one folder'],
   keysMode: ['Đổi dạng lưới / danh sách', 'Switch grid / list'],
+  showHidden: ['Hiện mục ẩn', 'Show hidden items'],
+  hideHidden: ['Không hiện mục ẩn', 'Don’t show hidden items'],
+  keysHidden: ['Bật / tắt hiện mục ẩn', 'Show or hide hidden items'],
+  hiddenN: ['{n} mục đang ẩn', '{n} items hidden'],
+  onlyHidden: ['Ở đây chỉ có mục ẩn', 'Only hidden items here'],
   keysNote: ['Giữ Shift khi bấm nút hoặc mục “Bỏ vào thùng rác” cũng xoá vĩnh viễn.', 'Holding Shift while choosing “Move to trash” also deletes forever.'],
 
   emptyDrive: ['Kho đang trống', 'Nothing here yet'],

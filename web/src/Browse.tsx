@@ -1,10 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowUpDown, ChevronRight, Clock, Copy, Download, FolderInput, FolderOpen, HardDrive, Info, LayoutGrid, List, LogOut, MoreVertical, PanelRight, Pencil, RotateCcw, Search, Send, Share2, Star, StarOff, Trash2, Upload, Users, X, type LucideIcon } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, Clock, Copy, Download, Eye, EyeOff, FolderInput, FolderOpen, HardDrive, Info, LayoutGrid, List, LogOut, MoreVertical, PanelRight, Pencil, RotateCcw, Search, Send, Share2, Star, StarOff, Trash2, Upload, Users, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { act, api, ApiFailure, downloadItems, errorText, refresh, type Item, type Listing, type Me } from './api';
 import { changeStorage, clipboardFull, dragIds, inBackground, isInternalDrag, moveInto, pasteInto, renameItem, setDrag, starItems, toClipboard, trashItems, uploadVersion } from './actions';
 import { DetailsPanel } from './DetailsPanel';
+import { isHidden, toggleHidden, useShowHidden } from './hidden';
 import { t, type Key } from './i18n';
 import { ItemList, sortItems, type Sort } from './ItemList';
 import { FolderPicker } from './FolderPicker';
@@ -194,8 +195,16 @@ function Explorer(p: ExplorerProps) {
   const [sharing, setSharing] = useState<Item | null>(null);
   const [placing, setPlacing] = useState<{ items: Item[]; action: 'move' | 'copy' } | null>(null);
 
-  const items = useMemo(() => p.items && (sort ? sortItems(p.items, sort) : p.items), [p.items, sort]);
+  // The trash always shows everything, since emptying it deletes hidden items too.
+  const showHidden = useShowHidden() || !!trash;
+  const items = useMemo(() => {
+    const list = showHidden ? p.items : p.items?.filter((i) => !isHidden(i));
+    return list && (sort ? sortItems(list, sort) : list);
+  }, [p.items, sort, showHidden]);
+  const hiddenCount = (p.items?.length ?? 0) - (items?.length ?? 0);
   const picked = useMemo(() => items?.filter((i) => selected.has(i.id)) ?? [], [items, selected]);
+  // Leaves out items that are no longer on screen, so that dragging never takes them along.
+  const pickedIds = useMemo(() => new Set(picked.map((i) => i.id)), [picked]);
   // Grid view shows folders first, so ranges and previews follow what is on screen.
   const visual = useMemo(
     () => (mode === 'grid' ? [...(items ?? [])].sort((a, b) => Number(b.type === 'folder') - Number(a.type === 'folder')) : (items ?? [])),
@@ -348,6 +357,7 @@ function Explorer(p: ExplorerProps) {
       all[next]?.focus();
     } else if (e.shiftKey) return;
     else if (key === 'v') run(() => setMode(mode === 'grid' ? 'list' : 'grid'));
+    else if (key === 'h' && !trash) run(toggleHidden);
     else if (key === 'i') {
       run(() => {
         if (!details && one) setSelected(new Set([one.id]));
@@ -421,6 +431,7 @@ function Explorer(p: ExplorerProps) {
           <div className="bar-tools">
             <IconButton icon={ArrowUpDown} label={t('sortBy')} onClick={(e) => sortMenu(e.currentTarget)} />
             <IconButton icon={mode === 'grid' ? List : LayoutGrid} label={t(mode === 'grid' ? 'viewList' : 'viewGrid')} onClick={() => setMode(mode === 'grid' ? 'list' : 'grid')} />
+            {!trash && <IconButton icon={showHidden ? Eye : EyeOff} label={t(showHidden ? 'hideHidden' : 'showHidden')} onClick={toggleHidden} />}
             <IconButton icon={PanelRight} label={t('details')} active={details} onClick={() => setDetails(!details)} />
           </div>
         </div>
@@ -435,7 +446,7 @@ function Explorer(p: ExplorerProps) {
             mode={mode}
             sort={sort ?? undefined}
             onSort={p.fixedOrder ? setLocalSort : setSort}
-            selected={selected}
+            selected={pickedIds}
             onSelect={select}
             onOpen={open}
             onMenu={onMenu}
@@ -444,8 +455,16 @@ function Explorer(p: ExplorerProps) {
             extra={{ label: 'owner', cell: (i) => i.ownerName }}
             dateKey={trash ? { label: 'deletedAt', get: (i) => i.trashedAt! } : undefined}
           />
+        ) : hiddenCount ? (
+          <Empty icon={EyeOff} title={t('onlyHidden')} />
         ) : (
           p.empty
+        )}
+        {hiddenCount > 0 && (
+          <p className="hidden-note">
+            {t('hiddenN', { n: hiddenCount })}
+            <Button kind="quiet" icon={Eye} onClick={toggleHidden}>{t('showHidden')}</Button>
+          </p>
         )}
       </main>
       {details && <DetailsPanel item={picked.length === 1 ? picked[0] : null} count={picked.length} onClose={() => setDetails(false)} />}

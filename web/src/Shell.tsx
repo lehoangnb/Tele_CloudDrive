@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { Clock, Download, FilePlus2, FolderPlus, FolderUp, HardDrive, Keyboard, Languages, Link2, LogOut, Menu, Monitor, Moon, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
+import { Clock, Download, Eye, EyeOff, FilePlus2, FolderPlus, FolderUp, HardDrive, Keyboard, Languages, Link2, LogOut, Menu, Monitor, Moon, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { act, api, queryClient, refresh, type Listing, type Me, type StorageKind } from './api';
 import { beginUpload, dragIds, isInternalDrag, newFolder, newTextFile } from './actions';
 import { bytes } from './format';
+import { toggleHidden, useShowHidden } from './hidden';
 import { getLang, setLang, t, type Key } from './i18n';
 import { setTheme, useTheme, type Theme } from './theme';
 import { useInstall } from './pwa';
@@ -42,6 +43,7 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
   const [drawer, setDrawer] = useState(false);
   const [dropping, setDropping] = useState(false);
   const theme = useTheme();
+  const showHidden = useShowHidden();
   const target = useTarget();
   const loc = useLocation();
   const files = useRef<HTMLInputElement>(null);
@@ -98,11 +100,15 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
     { label: t('newFolder'), icon: FolderPlus, keys: here ? 'N' : undefined, run: () => newFolder(target.id) },
     { label: t('newTextFile'), icon: FilePlus2, keys: here ? 'T' : undefined, run: () => newTextFile(target.id, me) },
   ];
-  /** Right-clicking the empty space of a folder offers what can be added to it. */
+  /** Right-clicking the empty space of a folder offers what can be added to it, and whether to show hidden items. */
   const onContextMenu = (e: React.MouseEvent) => {
     if (!here || !onBlank(e.target)) return;
     e.preventDefault();
-    openMenuAt(e.clientX, e.clientY, newItems());
+    openMenuAt(e.clientX, e.clientY, [
+      ...newItems(),
+      'line',
+      { label: t(showHidden ? 'hideHidden' : 'showHidden'), icon: showHidden ? EyeOff : Eye, keys: 'H', run: toggleHidden },
+    ]);
   };
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});

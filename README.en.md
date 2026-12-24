@@ -75,6 +75,7 @@ Files live on the server's disk, or are encrypted and stored on Telegram.
 ## Features
 
 - **Files and folders**: drag and drop whole folders, chunked uploads that resume after a dropped connection, ZIP downloads, move, copy, rename, stars, recent files, trash and version history.
+- **Hidden items**: files and folders whose names start with a dot stay out of sight until you press `H` or the eye button. The trash and public links always show everything.
 - **Previews** for images (including HEIC and multi-page TIFF), video, audio, PDF, text, code with syntax highlighting, Word, Excel, PowerPoint, RTF and OpenDocument (`.odt`, `.ods`, `.odp`), plus text editing on the web. The old `.doc` and `.ppt` formats show their content with simplified formatting.
 - **Archive listings** for `.zip`, `.rar`, `.7z`, `.tar`, `.tar.gz` and `.tar.zst`. Not yet `.xz`, `.bz2` or `.iso`.
 - **Sharing** with other users (view or edit), or by public link with a password, expiry date and download limit.

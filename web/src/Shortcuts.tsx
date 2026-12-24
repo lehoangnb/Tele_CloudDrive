@@ -20,7 +20,7 @@ const GROUPS: { title: Key; rows: [Key, ...string[]][] }[] = [
   },
   {
     title: 'keysView',
-    rows: [['keysUp', 'Alt+↑'], ['keysMode', 'V'], ['details', 'I'], ['search', '/'], ['shortcuts', '?']],
+    rows: [['keysUp', 'Alt+↑'], ['keysMode', 'V'], ['keysHidden', 'H'], ['details', 'I'], ['search', '/'], ['shortcuts', '?']],
   },
 ];
 

@@ -75,6 +75,7 @@ Tệp nằm trên ổ đĩa máy chủ, hoặc được mã hoá rồi gửi lê
 ## Tính năng
 
 - **Tệp và thư mục**: kéo thả cả thư mục, tải lên tệp lớn theo từng phần và tự nối lại khi rớt mạng, tải xuống nhiều mục dạng ZIP, di chuyển, sao chép, đổi tên, gắn sao, gần đây, thùng rác, lịch sử phiên bản.
+- **Mục ẩn**: tệp và thư mục có tên bắt đầu bằng dấu chấm được ẩn đi; nhấn `H` hoặc nút hình con mắt để hiện. Thùng rác và link công khai luôn hiện đủ.
 - **Tìm kiếm** không cần gõ dấu: `bao cao` tìm ra `Báo cáo`.
 - **Xem trước** ảnh (kể cả HEIC và TIFF nhiều trang), video, nhạc, PDF, văn bản, mã nguồn có tô màu cú pháp, Word, Excel, PowerPoint, RTF, OpenDocument (`.odt`, `.ods`, `.odp`); sửa tệp văn bản ngay trên web. Tệp Office được hiển thị ngay trong trình duyệt, không gửi đi đâu. Định dạng cũ `.doc` và `.ppt` hiện nội dung với định dạng đơn giản.
 - **Xem danh sách tệp trong tệp nén** mà không cần giải nén: `.zip`, `.rar`, `.7z`, `.tar`, `.tar.gz`, `.tar.zst`. Chưa hỗ trợ `.xz`, `.bz2` và `.iso`.
