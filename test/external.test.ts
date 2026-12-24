@@ -146,6 +146,38 @@ for (const s of servers) {
       assert.equal((await t.admin.ok('GET', '/api/search?q=deep-inside')).length, 0);
     });
 
+    test('indexes folders that are too big or too deep for one action', async () => {
+      const m = await mount('Huge');
+      const { external } = t.ctx;
+      const { limits } = external;
+      const found = async (q: string) => names(await t.admin.ok('GET', `/api/search?q=${q}`));
+      // Whichever folder comes first, the other one must still be reached.
+      for (const side of ['left', 'right']) {
+        await m.over.remote.mkdir([side]);
+        await m.over.remote.mkdir([side, 'mid']);
+        await m.over.remote.mkdir([side, 'mid', 'low']);
+        await m.over.put([side, 'mid', `huge-${side}.txt`], '');
+        await m.over.put([side, 'mid', 'low', `toodeep-${side}.txt`], '');
+      }
+      try {
+        external.limits = { depth: 2, items: 100, indexed: 100 };
+        await assert.rejects(external.scan([m.folder]), { code: 'external_too_big' });
+        await external.scan([m.folder], true);
+        assert.deepEqual(await found('huge-'), ['huge-left.txt', 'huge-right.txt']);
+        assert.deepEqual(await found('toodeep-'), []);
+
+        external.limits = { depth: 50, items: 3, indexed: 100 };
+        await assert.rejects(external.scan([m.folder]), { code: 'external_too_big' });
+        await external.scan([m.folder], true);
+        assert.deepEqual(await found('toodeep-'), ['toodeep-left.txt', 'toodeep-right.txt']);
+
+        external.limits = { depth: 50, items: 100, indexed: 3 };
+        await assert.rejects(external.scan([m.folder], true), { code: 'external_too_big' });
+      } finally {
+        external.limits = limits;
+      }
+    });
+
     test('uploads, replaces with history and restores versions', async () => {
       const m = await mount('Uploads');
       const data = randomBytes(300_000);

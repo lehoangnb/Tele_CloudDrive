@@ -15,9 +15,6 @@ const OURS = '.clouddrive-';
 const TRASH = `${OURS}trash`;
 const PART = `${OURS}upload-`;
 
-const MAX_DEPTH = 50;
-const MAX_ITEMS = 200_000;
-
 interface MountRow {
   id: string;
   node_id: string;
@@ -59,6 +56,8 @@ export class External {
   /** Last connection problem per mount, for the admin page. */
   private problems = new Map<string, string>();
   private stopped = false;
+  /** How deep to follow folders, and how many items to go through for one action or when indexing a whole mount. */
+  limits = { depth: 50, items: 200_000, indexed: 5_000_000 };
 
   constructor(ctx: Ctx) {
     this.ctx = ctx;
@@ -242,11 +241,15 @@ export class External {
   /** Refreshes whole trees, for actions that need everything inside a folder. */
   async scan(ids: string[], background = false): Promise<void> {
     let seen = 0;
+    const most = background ? this.limits.indexed : this.limits.items;
     const walk = async (id: string, depth: number): Promise<void> => {
       const n = this.ctx.nodes.row(id);
       if (!n?.mount_id || n.type !== 'folder') return;
       // Links that lead back up make a folder look endless.
-      if (depth > MAX_DEPTH) throw new ApiError(424, 'external_too_big');
+      if (depth > this.limits.depth) {
+        if (background) return;
+        throw new ApiError(424, 'external_too_big');
+      }
       let entries: Entry[];
       try {
         entries = await this.refresh(id);
@@ -254,7 +257,7 @@ export class External {
         if (background && depth && isCode(e, 'external_denied', 'external_failed', 'not_found')) return;
         throw e;
       }
-      if ((seen += entries.length) > MAX_ITEMS) throw new ApiError(424, 'external_too_big');
+      if ((seen += entries.length) > most) throw new ApiError(424, 'external_too_big');
       const links = new Set(entries.filter((e) => e.link).map((e) => e.name));
       for (const c of this.children(id)) {
         if (c.type === 'folder' && !(background && links.has(c.name))) await walk(c.id, depth + 1);
