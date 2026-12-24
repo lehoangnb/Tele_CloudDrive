@@ -57,8 +57,11 @@ before(async () => {
         assert.equal(r.offset % r.limit, 0);
         if (r.location.fileReference[0] !== reference) throw new tl.RpcError(400, 'FILE_REFERENCE_EXPIRED');
         return { _: 'upload.file', bytes: stored.subarray(r.offset, r.offset + r.limit) };
+      case 'users.getUsers':
+        return [];
     }
-    return {};
+    // Everything above is documented as open to bots; anything else is not known to be.
+    throw new tl.RpcError(400, 'BOT_METHOD_INVALID');
   };
   big = await connect({ token: '1:x', chatId: '', apiBase: '', proxy: '', mtproto: true, apiId: '1', apiHash: 'x' }, 'kept', () => lost++);
 });

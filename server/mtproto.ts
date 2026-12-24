@@ -149,7 +149,8 @@ export async function connect(o: TgOptions, session: string, onLost: () => void)
       (async () => {
         if (session) await client.importSession(session);
         else await signInBot(client, o.token);
-        await client.call({ _: 'help.getNearestDc' });
+        // Proves that the sign-in still counts. Many other harmless calls are refused for bots.
+        await client.call({ _: 'users.getUsers', id: [{ _: 'inputUserSelf' }] });
       })(),
       new Promise((_, reject) => (late = setTimeout(() => reject(new DOMException('', 'TimeoutError')), 45_000))),
     ]).finally(() => clearTimeout(late));
