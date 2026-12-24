@@ -65,11 +65,13 @@ const S = {
 
   // storage
   saveTo: ['Lưu tệp mới vào', 'Save new files to'],
-  encryptUploads: ['Mã hoá tệp tải lên', 'Encrypt uploads'],
-  encryptUploadsOff: [
-    'Ai vào được kênh Telegram đều đọc được. Tệp trên 19 MB bị chia phần.',
-    'Anyone in the Telegram channel can read them. Files over 19 MB are split.',
+  encryptTitle: ['Tải {n} tệp lên Telegram', 'Upload to Telegram: {n} file(s)'],
+  encryptText: [
+    'Không mã hoá thì mở được tệp ngay trong Telegram, nhưng ai vào được kênh cũng đọc được. Tệp trên 19 MB bị chia phần.',
+    'Without encryption, files open right inside Telegram, but anyone in the channel can read them. Files over 19 MB are split.',
   ],
+  encryptYes: ['Mã hoá', 'Encrypt'],
+  encryptNo: ['Không mã hoá', 'Do not encrypt'],
   local: ['Máy chủ', 'Server'],
   telegram: ['Telegram', 'Telegram'],
   external: ['Thư mục ngoài', 'External folder'],

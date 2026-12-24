@@ -1,4 +1,4 @@
-import { act, api, refresh, type Item, type Me } from './api';
+import { act, api, queryClient, refresh, type Item, type Listing, type Me } from './api';
 import { t } from './i18n';
 import { attempt, choose, promptFor, toast } from './ui';
 import { addUploads, type Pick } from './uploads';
@@ -15,7 +15,20 @@ export const inBackground = () => toast(t('inBackground'));
 
 // ---- uploads ----
 
-export async function beginUpload(picks: Pick[], parentId: string | null, me: Me, encrypt: boolean) {
+/** Asks how files go to Telegram. The administrator's setting comes first, so Enter picks it. */
+async function askEncrypt(n: number, me: Me): Promise<boolean | null> {
+  const choices = [{ id: 'yes', label: t('encryptYes') }, { id: 'no', label: t('encryptNo') }];
+  if (!me.encrypt) choices.reverse();
+  const answer = await choose({
+    title: t('encryptTitle', { n }),
+    text: t('encryptText'),
+    choices: choices.map((c, i) => (i ? c : { ...c, kind: 'primary' })),
+    ready: true,
+  });
+  return answer === null ? null : answer === 'yes';
+}
+
+export async function beginUpload(picks: Pick[], parentId: string | null, me: Me) {
   if (!picks.length) return;
   await attempt(async () => {
     const top = picks.filter((p) => !p.path.length).map((p) => p.file.name);
@@ -39,7 +52,16 @@ export async function beginUpload(picks: Pick[], parentId: string | null, me: Me
       if (answer === 'skip') picks = picks.filter((p) => p.path.length || !existing.has(p.file.name));
       else conflict = answer as typeof conflict;
     }
-    if (picks.length) addUploads(picks, { parentId, storage: me.defaultStorage, conflict, encrypt });
+    if (!picks.length) return;
+    let encrypt: boolean | undefined;
+    // Files for folders on other machines never go to Telegram.
+    const away = queryClient.getQueryData<Listing>(['nodes', parentId ?? ''])?.folder?.external;
+    if (me.telegram && me.defaultStorage === 'telegram' && !away) {
+      const answer = await askEncrypt(picks.length, me);
+      if (answer === null) return;
+      encrypt = answer;
+    }
+    addUploads(picks, { parentId, storage: me.defaultStorage, conflict, encrypt });
   });
 }
 

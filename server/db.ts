@@ -220,6 +220,33 @@ export class Db {
         this.raw.exec(`PRAGMA user_version=${v + 1}`);
       });
     }
+    this.tx(() => this.complete());
+  }
+
+  /**
+   * Adds whatever the schema has and this database lacks. The version number alone does not tell: a build made while a
+   * migration was still being written leaves a database that counts as migrated but misses what was added to it later.
+   */
+  private complete() {
+    const model = new DatabaseSync(':memory:');
+    try {
+      for (const sql of MIGRATIONS) model.exec(sql);
+      const parts = "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type='index'";
+      const columns = 'SELECT name, type, "notnull" AS required, dflt_value AS preset FROM pragma_table_info(?)';
+      const have = new Set(this.raw.prepare(parts).all().map((x) => x.name));
+      for (const { type, name, sql } of model.prepare(parts).all()) {
+        if (!have.has(name)) this.raw.exec(String(sql));
+        else if (type === 'table') {
+          const present = new Set(this.raw.prepare(columns).all(name).map((c) => c.name));
+          for (const c of model.prepare(columns).all(name)) {
+            if (present.has(c.name)) continue;
+            this.raw.exec(`ALTER TABLE ${name} ADD COLUMN ${c.name} ${c.type}${c.required ? ' NOT NULL' : ''}${c.preset === null ? '' : ` DEFAULT ${c.preset}`}`);
+          }
+        }
+      }
+    } finally {
+      model.close();
+    }
   }
 
   private stmt(sql: string): StatementSync {

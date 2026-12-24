@@ -9,7 +9,7 @@ import { getLang, setLang, t, type Key } from './i18n';
 import { setTheme, useTheme, type Theme } from './theme';
 import { useInstall } from './pwa';
 import { showShortcuts, ShortcutsLayer } from './Shortcuts';
-import { attempt, Check, IconButton, keysTaken, Logo, openMenu, Segments, toast } from './ui';
+import { attempt, IconButton, keysTaken, Logo, openMenu, Segments, toast } from './ui';
 import { readDrop, readInput } from './uploads';
 import { UploadTray } from './UploadTray';
 
@@ -41,9 +41,6 @@ function useTarget(): { id: string | null; name: string } {
 export function Shell({ me, appName, children }: { me: Me; appName: string; children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const [dropping, setDropping] = useState(false);
-  // Not remembered beyond this page, so that nobody keeps sending readable files by accident.
-  const [chosen, setChosen] = useState<boolean>();
-  const encrypt = chosen ?? me.encrypt;
   const theme = useTheme();
   const target = useTarget();
   const loc = useLocation();
@@ -66,7 +63,7 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
       e.preventDefault();
       depth = 0;
       setDropping(false);
-      if (!blocked()) void readDrop(e.dataTransfer!).then((p) => beginUpload(p, target.id, me, encrypt));
+      if (!blocked()) void readDrop(e.dataTransfer!).then((p) => beginUpload(p, target.id, me));
     };
     addEventListener('dragenter', enter);
     addEventListener('dragleave', leave);
@@ -78,14 +75,14 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
       removeEventListener('dragover', over);
       removeEventListener('drop', drop);
     };
-  }, [target.id, me, encrypt]);
+  }, [target.id, me]);
 
   const pick = (input: HTMLInputElement) => {
     destination.current = target.id;
     input.click();
   };
   const onPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files?.length) void beginUpload(readInput(e.target.files), destination.current, me, encrypt);
+    if (e.target.files?.length) void beginUpload(readInput(e.target.files), destination.current, me);
     e.target.value = '';
   };
 
@@ -159,9 +156,6 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
                 { id: 'telegram', label: t('telegram'), icon: Send, tone: 'telegram' },
               ]}
             />
-            {me.defaultStorage === 'telegram' && (
-              <Check label={t('encryptUploads')} hint={encrypt ? undefined : t('encryptUploadsOff')} checked={encrypt} onChange={setChosen} />
-            )}
           </div>
         )}
         <nav>
