@@ -43,9 +43,11 @@ export function str(body: Body, key: string, max = 1000): string {
   return v;
 }
 
+/** Enough to select everything in a large folder, and still within the size a request may have. */
+const MAX_IDS = 50_000;
 export function idList(body: Body, key = 'ids'): string[] {
   const v = body[key];
-  if (!Array.isArray(v) || !v.length || v.length > 5000 || v.some((x) => typeof x !== 'string')) {
+  if (!Array.isArray(v) || !v.length || v.length > MAX_IDS || v.some((x) => typeof x !== 'string')) {
     throw badRequest('bad_request', { field: key });
   }
   return [...new Set(v as string[])];

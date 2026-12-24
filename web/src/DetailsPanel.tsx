@@ -14,6 +14,8 @@ export function DetailsPanel({ item, count, onClose }: { item: Item | null; coun
     enabled: !!item,
   });
   const d = q.data;
+  // Counting a large folder takes a moment.
+  const pending = q.isError ? '–' : '…';
   return (
     <aside className="details" aria-label={t('details')}>
       <header>
@@ -41,12 +43,10 @@ export function DetailsPanel({ item, count, onClose }: { item: Item | null; coun
                 <dt>{t('encryption')}</dt><dd>{t(item.encrypted ? 'encryptedYes' : 'encryptedNo')}</dd>
               </>
             ) : (
-              d?.stats && (
-                <>
-                  <dt>{t('contains')}</dt><dd>{t('containsN', { f: d.stats.files, d: d.stats.folders })}</dd>
-                  <dt>{t('size')}</dt><dd>{bytes(d.stats.bytes)}</dd>
-                </>
-              )
+              <>
+                <dt>{t('contains')}</dt><dd>{d?.stats ? t('containsN', { f: d.stats.files, d: d.stats.folders }) : pending}</dd>
+                <dt>{t('size')}</dt><dd>{d?.stats ? bytes(d.stats.bytes) : pending}</dd>
+              </>
             )}
             {item.type === 'folder' && item.external && <><dt>{t('storedOn')}</dt><dd>{t('external')}</dd></>}
             <dt>{t('owner')}</dt><dd>{item.ownerName}</dd>

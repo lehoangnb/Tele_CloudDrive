@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Download, FolderOpen, Languages, Lock, Moon, Sun } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { api, ApiFailure, errorText, startDownload } from './api';
 import { bytes, whenFull } from './format';
@@ -36,7 +36,7 @@ export function PublicPage({ appName }: { appName: string }) {
   useTheme();
   const dark = document.documentElement.dataset.theme === 'dark';
   const d = q.data;
-  const items = d && !d.locked ? sortItems(d.items, sort) : [];
+  const items = useMemo(() => (d && !d.locked ? sortItems(d.items, sort) : []), [d, sort]);
   const url = (i: Listed) => `${base}/files/${i.id}`;
   const single = d && !d.locked && d.item.type === 'file' ? d.item : null;
 

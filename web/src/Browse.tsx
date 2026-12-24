@@ -7,7 +7,7 @@ import { changeStorage, clipboardFull, dragIds, inBackground, isInternalDrag, mo
 import { DetailsPanel } from './DetailsPanel';
 import { isHidden, toggleHidden, useShowHidden } from './hidden';
 import { t, type Key } from './i18n';
-import { ItemList, sortItems, type Sort } from './ItemList';
+import { ItemList, sortItems, type ListControl, type Sort } from './ItemList';
 import { FolderPicker } from './FolderPicker';
 import { Preview } from './Preview';
 import { ShareDialog } from './ShareDialog';
@@ -27,8 +27,8 @@ function useSaved<T>(key: string, initial: T): [T, (v: T) => void] {
   return [value, (v) => (localStorage.setItem(key, JSON.stringify(v)), set(v))];
 }
 
-/** Poll while files are on their way to or from Telegram, so progress stays current. */
-const pollWhileMoving = (items?: Item[]) => (items?.some((i) => i.target) ? 3000 : false);
+/** Poll while files are on their way to or from Telegram, so progress stays current. Long lists take more work, so less often. */
+const pollWhileMoving = (items?: Item[]) => (items?.some((i) => i.target) ? Math.max(3000, items.length) : false);
 
 export function Browse({ me }: { me: Me }) {
   const { id = '' } = useParams();
@@ -191,6 +191,7 @@ function Explorer(p: ExplorerProps) {
   const sort = p.fixedOrder ? localSort : savedSort;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
+  const control = useRef<ListControl>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [sharing, setSharing] = useState<Item | null>(null);
   const [placing, setPlacing] = useState<{ items: Item[]; action: 'move' | 'copy' } | null>(null);
@@ -339,22 +340,9 @@ function Explorer(p: ExplorerProps) {
     } else if (e.key === 'Escape') setSelected(new Set());
     else if (e.key === 'Delete' && list.length) run(() => remove(list, e.shiftKey));
     else if (/^Arrow/.test(e.key)) {
-      const all = [...document.querySelectorAll<HTMLElement>('.item')];
-      const at = all.indexOf(document.activeElement as HTMLElement);
-      if (!all.length) return;
+      if (!control.current) return;
       e.preventDefault();
-      if (at < 0) return all[0].focus();
-      let next = at + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1);
-      if (mode === 'grid' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-        const here = all[at].getBoundingClientRect();
-        const down = e.key === 'ArrowDown';
-        const row = all
-          .map((el, i) => ({ i, r: el.getBoundingClientRect() }))
-          .filter(({ r }) => (down ? r.top >= here.bottom - 2 : r.bottom <= here.top + 2))
-          .sort((a, b) => (down ? a.r.top - b.r.top : b.r.top - a.r.top) || Math.abs(a.r.left - here.left) - Math.abs(b.r.left - here.left));
-        next = row[0]?.i ?? at;
-      }
-      all[next]?.focus();
+      control.current.move(e.key);
     } else if (e.shiftKey) return;
     else if (key === 'v') run(() => setMode(mode === 'grid' ? 'list' : 'grid'));
     else if (key === 'h' && !trash) run(toggleHidden);
@@ -442,6 +430,7 @@ function Explorer(p: ExplorerProps) {
           <div className="grid grid-files" aria-busy="true" aria-label={t('loading')}>{Array.from({ length: 8 }, (_, i) => <div key={i} className="ghost" />)}</div>
         ) : items.length ? (
           <ItemList
+            control={control}
             items={items}
             mode={mode}
             sort={sort ?? undefined}

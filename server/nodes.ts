@@ -239,8 +239,11 @@ export class Nodes {
 
   stats(id: string) {
     return this.ctx.db.get<{ files: number; folders: number; bytes: number }>(
-      `${SUBTREE} SELECT COALESCE(SUM(type='file'),0) files, COALESCE(SUM(type='folder'),0) folders, COALESCE(SUM(size),0) bytes
-       FROM nodes WHERE id IN (SELECT id FROM sub) AND id<>?1 AND trashed_at IS NULL`,
+      // Reads each item once and looks for nothing inside files, since a folder may hold millions of them.
+      `WITH RECURSIVE sub(id, type, size) AS (
+         SELECT id, '', 0 FROM nodes WHERE id=?1
+         UNION ALL SELECT n.id, n.type, n.size FROM nodes n JOIN sub ON n.parent_id=sub.id AND sub.type<>'file' WHERE n.trashed_at IS NULL)
+       SELECT COALESCE(SUM(type='file'),0) files, COALESCE(SUM(type='folder'),0) folders, COALESCE(SUM(size),0) bytes FROM sub`,
       id,
     )!;
   }

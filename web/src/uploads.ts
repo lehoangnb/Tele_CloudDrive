@@ -120,6 +120,16 @@ export function clearUploads() {
 
 let running = 0;
 let refreshTimer = 0;
+/** Shows new files every two seconds while more are coming, however quickly they finish, and right after the last one. */
+function refreshSoon() {
+  if (running && refreshTimer) return;
+  clearTimeout(refreshTimer);
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = 0;
+    void refresh();
+  }, running ? 2000 : 250);
+}
+
 function pump() {
   while (running < PARALLEL) {
     const task = tasks.find((x) => x.status === 'queued');
@@ -136,9 +146,8 @@ function pump() {
     void run(task).finally(() => {
       running--;
       emit();
-      clearTimeout(refreshTimer);
-      refreshTimer = window.setTimeout(() => void refresh(), 250);
       pump();
+      refreshSoon();
       if (!running) {
         clearInterval(ticker);
         ticker = 0;

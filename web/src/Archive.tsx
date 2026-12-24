@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, errorText } from './api';
 import { t } from './i18n';
 import { ItemList, sortItems, type Listed, type Sort } from './ItemList';
-import { Button, Opening } from './ui';
+import { Opening } from './ui';
 
 interface Entry {
   path: string;
@@ -18,8 +18,6 @@ interface Listing {
   truncated: boolean;
   encrypted: boolean;
 }
-
-const ROWS = 500;
 
 /** What one folder of the archive holds. Folders often exist only as part of a file's path. */
 function inside(entries: Entry[], dir: string[]): Listed[] {
@@ -46,7 +44,6 @@ function inside(entries: Entry[], dir: string[]): Listed[] {
 export function Archive({ item, url, onFail }: { item: Listed; url: string; onFail: (text: string) => ReactNode }) {
   const [dir, setDir] = useState<string[]>([]);
   const [sort, setSort] = useState<Sort>({ key: 'name', desc: false });
-  const [limit, setLimit] = useState(ROWS);
   const list = useRef<HTMLDivElement>(null);
   const q = useQuery({ queryKey: ['archive', url, item.updatedAt], queryFn: () => api<Listing>('GET', `${url}/archive`), refetchOnWindowFocus: false });
   const { entries, truncated, encrypted } = q.data ?? {};
@@ -56,7 +53,6 @@ export function Archive({ item, url, onFail }: { item: Listed; url: string; onFa
 
   const go = (to: string[]) => {
     setDir(to);
-    setLimit(ROWS);
     // The row that was opened disappears, and the keyboard should stay in the list.
     list.current?.focus({ preventScroll: true });
     list.current?.scrollTo(0, 0);
@@ -80,12 +76,9 @@ export function Archive({ item, url, onFail }: { item: Listed; url: string; onFa
       )}
       <div className="archive-list" ref={list} tabIndex={-1}>
         {items.length ? (
-          <ItemList items={items.slice(0, limit)} mode="list" sort={sort} onSort={setSort} thumbUrl={() => ''} onOpen={(i) => i.type === 'folder' && go([...dir, i.name])} />
+          <ItemList items={items} mode="list" sort={sort} onSort={setSort} thumbUrl={() => ''} onOpen={(i) => i.type === 'folder' && go([...dir, i.name])} />
         ) : (
           <p className="sheet-empty">{t(dir.length ? 'emptyReadOnly' : 'archiveEmpty')}</p>
-        )}
-        {items.length > limit && (
-          <p className="sheet-more">{t('archiveMore', { n: limit })} <Button onClick={() => setLimit(limit + ROWS * 2)}>{t('sheetShowMore')}</Button></p>
         )}
       </div>
     </div>

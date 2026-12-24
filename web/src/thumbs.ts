@@ -40,7 +40,8 @@ async function drawLater(item: Listed): Promise<string | null> {
     return URL.createObjectURL(thumb);
   } finally {
     busy--;
-    waiting.shift()?.();
+    // The latest first: whoever scrolls quickly is no longer looking at what came before.
+    waiting.pop()?.();
   }
 }
 

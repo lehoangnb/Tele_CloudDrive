@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { after, before, test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { setup } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof setup>>;
@@ -168,4 +169,35 @@ test('thumbnails accept only images', async () => {
   await t.admin.fails('bad_request', 'PUT', `/api/files/${f.id}/thumb`, Buffer.from('<html>'));
   await t.admin.ok('PUT', `/api/files/${f.id}/thumb`, Buffer.from([0xff, 0xd8, 1, 2]));
   assert.equal((await t.admin.req('GET', `/api/files/${f.id}/thumb`)).rawPayload.length, 4);
+});
+
+test('large folders: compressed listing, counts, and actions on everything at once', async () => {
+  const { nodes, db } = t.ctx;
+  const { id: owner } = await t.admin.ok('GET', '/api/me');
+  const { id: top } = await t.admin.ok('POST', '/api/folders', { parentId: null, name: 'large' });
+  const { id: sub } = await t.admin.ok('POST', '/api/folders', { parentId: top, name: 'sub' });
+  const add = (parentId: string, name: string) => nodes.insert({ ownerId: owner, parentId, type: 'file', name, size: 2 });
+  const ids = db.tx(() => Array.from({ length: 6000 }, (_, i) => add(top, `f${i}`)));
+  const gone = db.tx(() => (add(sub, 'kept'), add(sub, 'gone')));
+  await t.admin.ok('POST', '/api/actions/trash', { ids: [gone] });
+  assert.deepEqual((await t.admin.ok('GET', `/api/nodes/${top}`)).stats, { files: 6001, folders: 1, bytes: 12002 });
+
+  const url = `/api/nodes?parent=${top}`;
+  const plain = await t.admin.req('GET', url);
+  assert.equal(plain.headers['content-encoding'], undefined);
+  const small = await t.admin.req('GET', url, undefined, { 'accept-encoding': 'gzip, br' });
+  assert.equal(small.headers['content-encoding'], 'gzip');
+  assert.ok(small.rawPayload.length < plain.rawPayload.length / 5);
+  assert.equal(gunzipSync(small.rawPayload).toString(), plain.body);
+
+  const starred = async () => (await t.admin.ok('GET', '/api/view/starred')).length;
+  const before = await starred();
+  await t.admin.ok('POST', '/api/actions/star', { ids, starred: true });
+  assert.equal(await starred(), before + 6000);
+  const other = await t.user('stargazer');
+  await other.fails('not_found', 'POST', '/api/actions/star', { ids: [ids[0]], starred: true });
+  await t.admin.ok('POST', '/api/actions/star', { ids, starred: false });
+  assert.equal(await starred(), before);
+  await t.admin.ok('POST', '/api/actions/trash', { ids });
+  assert.equal((await t.admin.ok('GET', url)).items.length, 1);
 });

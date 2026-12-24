@@ -3,6 +3,8 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
 import { createReadStream, existsSync } from 'node:fs';
 import type { Readable } from 'node:stream';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { registerAdmin } from './admin.ts';
 import { listArchive } from './archive.ts';
 import { checkPassword, hashPassword, verifyPassword, type User } from './auth.ts';
@@ -68,6 +70,13 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
       .header('x-frame-options', 'SAMEORIGIN');
     // Browsers cannot attach this header cross-site without a CORS preflight, which we never grant.
     if (!['GET', 'HEAD'].includes(req.method) && !req.headers['x-clouddrive']) throw forbidden();
+  });
+
+  // Listings of large folders shrink to about a tenth. Files are streams and pass unchanged.
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (typeof payload !== 'string' || payload.length < 16_384 || !/\bgzip\b/.test(String(req.headers['accept-encoding']))) return payload;
+    reply.header('content-encoding', 'gzip').header('vary', 'accept-encoding').removeHeader('content-length');
+    return promisify(gzip)(payload, { level: 1 });
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
@@ -343,6 +352,10 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
       const b = asBody(req.body);
       const ids = idList(b);
       const { action } = req.params;
+      if (action === 'star') {
+        db.tx(() => ids.forEach((id) => nodes.star(req.user, id, b.starred === true)));
+        return { ok: true };
+      }
       if (action === 'storage') {
         const to = storageKind(b.storage);
         if (to === 'local') await storage.requireDisk(0);

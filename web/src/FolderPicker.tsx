@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, FolderPlus } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api, errorText, refresh, type Listing } from './api';
 import { isHidden, useShowHidden } from './hidden';
 import { t } from './i18n';
 import { KindIcon } from './kinds';
 import { sortItems } from './ItemList';
 import { Button, Dialog } from './ui';
+import { Windowed } from './Windowed';
 
 export function FolderPicker(p: { title: string; action: string; start: string | null; hide: string[]; onPick: (id: string | null) => Promise<void>; onClose: () => void }) {
   const showHidden = useShowHidden();
@@ -15,7 +16,10 @@ export function FolderPicker(p: { title: string; action: string; start: string |
   const [busy, setBusy] = useState(false);
   const [naming, setNaming] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['nodes', at ?? ''], queryFn: () => api<Listing>('GET', `/api/nodes${at ? `?parent=${at}` : ''}`) });
-  const folders = sortItems(q.data?.items.filter((i) => i.type === 'folder' && !p.hide.includes(i.id) && (showHidden || !isHidden(i))) ?? [], { key: 'name', desc: false });
+  const folders = useMemo(() => {
+    const hide = new Set(p.hide);
+    return sortItems(q.data?.items.filter((i) => i.type === 'folder' && !hide.has(i.id) && (showHidden || !isHidden(i))) ?? [], { key: 'name', desc: false });
+  }, [q.data, showHidden]);
   const go = (id: string | null) => (setAt(id), setError(''), setNaming(null));
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -54,12 +58,16 @@ export function FolderPicker(p: { title: string; action: string; start: string |
         ))}
       </nav>
       {naming !== null && <input autoFocus value={naming} placeholder={t('folderName')} aria-label={t('folderName')} onChange={(e) => setNaming(e.target.value)} />}
-      <ul className="pick-list">
-        {folders.map((f) => (
-          <li key={f.id}><button type="button" onClick={() => go(f.id)}><KindIcon item={f} size={18} /><span className="clip">{f.name}</span><ChevronRight size={16} /></button></li>
-        ))}
-        {q.data && !folders.length && <li className="muted pick-none">{t('noFolders')}</li>}
-      </ul>
+      <div className="pick-list">
+        <Windowed
+          as="ul"
+          items={folders}
+          render={(f, _, style) => (
+            <li key={f.id} style={style}><button type="button" onClick={() => go(f.id)}><KindIcon item={f} size={18} /><span className="clip">{f.name}</span><ChevronRight size={16} /></button></li>
+          )}
+        />
+        {q.data && !folders.length && <p className="muted pick-none">{t('noFolders')}</p>}
+      </div>
       {(error || q.isError) && <p className="form-error" role="alert">{error || errorText(q.error)}</p>}
     </Dialog>
   );

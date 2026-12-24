@@ -267,7 +267,6 @@ const S = {
   archiveEmpty: ['Tệp nén trống', 'This archive is empty'],
   archiveCut: ['Danh sách có thể chưa đủ: tệp nén quá lớn, bị thiếu dữ liệu hoặc chỉ là một phần.', 'This list may be incomplete: the archive is too large, cut short or only one part.'],
   archiveLocked: ['Cần mật khẩu để giải nén.', 'A password is needed to extract the files.'],
-  archiveMore: ['Đang hiện {n} mục đầu', 'Showing the first {n} entries'],
   previous: ['Trước', 'Previous'],
   next: ['Sau', 'Next'],
   edit: ['Chỉnh sửa', 'Edit'],

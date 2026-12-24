@@ -156,7 +156,7 @@ export const renameItem = (item: Item) =>
 
 export const starItems = (items: Item[], starred: boolean) =>
   attempt(async () => {
-    await Promise.all(items.map((i) => api('PUT', `/api/nodes/${i.id}/star`, { starred })));
+    await act('star', items.map((i) => i.id), { starred });
     await refresh();
   });
 

@@ -203,7 +203,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 
 /* ---- browsing ---- */
 .explorer { display: flex; flex: 1; min-height: 0; gap: 14px; padding: 0 20px 20px; }
-.content { flex: 1; min-width: 0; background: var(--surface); border-radius: 16px; padding: 14px 20px 24px; overflow-y: auto; }
+.content { flex: 1; min-width: 0; background: var(--surface); border-radius: 16px; padding: 14px 20px 24px; overflow-y: auto; scroll-padding-top: 54px; }
 .bar { position: sticky; top: -14px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; margin: -14px -20px 6px; padding: 8px 20px; background: var(--surface); }
 .bar > :first-child { min-width: 0; flex: 1; }
 .bar-tools { display: flex; gap: 2px; flex: none; }
@@ -230,7 +230,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 
 .group-title { margin: 12px 0 10px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .grid { display: grid; gap: 12px; }
-.grid-folders { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); margin-bottom: 20px; }
+.grid-group + .grid-group { margin-top: 20px; }
+.grid-folders { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
 .grid-files { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); }
 .ghost { height: 214px; border-radius: 14px; background: var(--sunken); animation: pulse 1.4s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: .45; } }
@@ -250,6 +251,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 [data-kind='other'] { --kc: var(--k-other); }
 
 .item { position: relative; cursor: default; user-select: none; -webkit-tap-highlight-color: transparent; }
+/* Long lists: only what is near the screen exists, each item at its own place. */
+.windowed { position: relative; }
+.windowed > * { position: absolute; }
+/* Items not drawn yet would be measured at their placeholder height. */
+.content .windowed > .item, .archive .windowed > .item { content-visibility: visible; }
 .item .name { font-weight: 500; }
 .item.is-drop { outline: 2px dashed var(--select-line) !important; outline-offset: -2px; background: var(--select) !important; }
 .badges { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); }
@@ -279,7 +285,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .dots { width: 32px; height: 32px; }
 
 .row-head, .rows .item { display: grid; grid-template-columns: minmax(0, 1fr) 150px 120px 90px 30px 36px; align-items: center; gap: 12px; padding: 0 8px 0 10px; }
-.rows > div > .item:not(:has(.col-extra)) { grid-template-columns: minmax(0, 1fr) 120px 90px 30px 36px; }
+.rows .item:not(:has(.col-extra)) { grid-template-columns: minmax(0, 1fr) 120px 90px 30px 36px; }
 .rows:not(:has(.col-extra)) .row-head { grid-template-columns: minmax(0, 1fr) 120px 90px 30px 36px; }
 .row-head { min-height: 38px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 500; color: var(--muted); }
 .row-head button { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; min-height: 30px; }
@@ -607,7 +613,7 @@ summary { cursor: pointer; font-weight: 500; padding-block: 4px; }
   .bar { margin-inline: -14px; padding-inline: 14px; }
   .bar.is-selecting .bar-tools { display: none; }
   .settings { margin: 0; padding: 20px 16px 32px; }
-  .row-head, .rows .item, .rows > div > .item:not(:has(.col-extra)), .rows:not(:has(.col-extra)) .row-head { grid-template-columns: minmax(0, 1fr) 74px 20px 34px; gap: 8px; padding-inline: 2px; }
+  .row-head, .rows .item, .rows .item:not(:has(.col-extra)), .rows:not(:has(.col-extra)) .row-head { grid-template-columns: minmax(0, 1fr) 74px 20px 34px; gap: 8px; padding-inline: 2px; }
   .col-extra, .col-date { display: none; }
   .signin { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .signin-hero { padding: 24px; gap: 18px; }
