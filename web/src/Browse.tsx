@@ -10,7 +10,7 @@ import { ItemList, sortItems, type Sort } from './ItemList';
 import { FolderPicker } from './FolderPicker';
 import { Preview } from './Preview';
 import { ShareDialog } from './ShareDialog';
-import { attempt, Button, confirm, Empty, IconButton, keysTaken, LoadError, openMenu, openMenuAt, toast, type MenuEntry } from './ui';
+import { attempt, Button, confirm, Empty, IconButton, keysTaken, LoadError, onBlank, openMenu, openMenuAt, toast, type MenuEntry } from './ui';
 
 /** Connected folders are managed in the administration pages and stay where they are. */
 const movable = (list: Item[]) => list.every((i) => i.role !== 'viewer' && !i.mount);
@@ -386,7 +386,11 @@ function Explorer(p: ExplorerProps) {
 
   return (
     <div className="explorer">
-      <main className="content" onClick={(e) => (e.target as Element).closest('.item,button,a,input') || setSelected(new Set())}>
+      <main
+        className="content"
+        onClick={(e) => onBlank(e.target) && setSelected(new Set())}
+        onContextMenu={(e) => p.folder !== undefined && onBlank(e.target) && setSelected(new Set())}
+      >
         <div className={picked.length ? 'bar is-selecting' : 'bar'}>
           {picked.length ? (
             <div className="selection">

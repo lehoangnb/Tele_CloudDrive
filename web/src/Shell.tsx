@@ -9,7 +9,7 @@ import { getLang, setLang, t, type Key } from './i18n';
 import { setTheme, useTheme, type Theme } from './theme';
 import { useInstall } from './pwa';
 import { showShortcuts, ShortcutsLayer } from './Shortcuts';
-import { attempt, IconButton, keysTaken, Logo, openMenu, Segments, toast } from './ui';
+import { attempt, IconButton, keysTaken, Logo, onBlank, openMenu, openMenuAt, Segments, toast, type MenuEntry } from './ui';
 import { readDrop, readInput } from './uploads';
 import { UploadTray } from './UploadTray';
 
@@ -92,17 +92,18 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
     { label: t('uploadFiles'), icon: Upload, keys: here ? 'U' : undefined, run: () => pick(files.current!) },
     { label: t('uploadFolder'), icon: FolderUp, keys: here ? 'Shift+U' : undefined, run: () => pick(folder.current!) },
   ];
-  const newMenu = (el: Element) =>
-    openMenu(
-      el,
-      [
-        ...uploadItems(),
-        'line',
-        { label: t('newFolder'), icon: FolderPlus, keys: here ? 'N' : undefined, run: () => newFolder(target.id) },
-        { label: t('newTextFile'), icon: FilePlus2, keys: here ? 'T' : undefined, run: () => newTextFile(target.id, me) },
-      ],
-      'left',
-    );
+  const newItems = (): MenuEntry[] => [
+    ...uploadItems(),
+    'line',
+    { label: t('newFolder'), icon: FolderPlus, keys: here ? 'N' : undefined, run: () => newFolder(target.id) },
+    { label: t('newTextFile'), icon: FilePlus2, keys: here ? 'T' : undefined, run: () => newTextFile(target.id, me) },
+  ];
+  /** Right-clicking the empty space of a folder offers what can be added to it. */
+  const onContextMenu = (e: React.MouseEvent) => {
+    if (!here || !onBlank(e.target)) return;
+    e.preventDefault();
+    openMenuAt(e.clientX, e.clientY, newItems());
+  };
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
@@ -141,7 +142,7 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
           <span>{appName}</span>
           <IconButton icon={X} label={t('close')} className="drawer-close" onClick={() => setDrawer(false)} />
         </div>
-        <button className="new-btn" onClick={(e) => newMenu(e.currentTarget)} aria-haspopup="menu">
+        <button className="new-btn" onClick={(e) => openMenu(e.currentTarget, newItems(), 'left')} aria-haspopup="menu">
           <Plus size={20} strokeWidth={2.4} />{t('newItem')}
         </button>
         {me.telegram && (
@@ -193,7 +194,7 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
       </aside>
       <div className="scrim" onClick={() => setDrawer(false)} />
 
-      <div className="main">
+      <div className="main" onContextMenu={onContextMenu}>
         <header className="top">
           <IconButton icon={Menu} label={t('menu')} className="drawer-toggle" onClick={() => setDrawer(true)} />
           <SearchBox />

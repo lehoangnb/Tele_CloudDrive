@@ -115,6 +115,12 @@ export interface MenuItem {
 export type MenuEntry = MenuItem | 'line' | { heading: string };
 const menu = createStore<{ x: number; y: number; right?: boolean; up?: boolean; items: MenuEntry[] } | null>(null);
 
+/** Whether a click landed on the empty space around the items of a page. */
+export const onBlank = (target: EventTarget) => {
+  const el = target as Element;
+  return !!el.closest('.content') && !el.closest('.item,button,a,input');
+};
+
 export const openMenuAt = (x: number, y: number, items: MenuEntry[]) => menu.set({ x, y, items });
 export function openMenu(anchor: Element, items: MenuEntry[], align: 'left' | 'right' = 'right') {
   const r = anchor.getBoundingClientRect();
