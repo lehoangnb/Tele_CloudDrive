@@ -203,6 +203,7 @@ const S = {
   uploadsFailed: ['{n} tệp bị lỗi', '{n} files failed'],
   queued: ['Đang chờ', 'Waiting'],
   finishing: ['Đang hoàn tất', 'Finishing'],
+  timeLeft: ['còn {time}', '{time} left'],
   cancelAll: ['Huỷ tất cả', 'Cancel all'],
   cancelled: ['Đã huỷ', 'Cancelled'],
   hide: ['Ẩn', 'Hide'],

@@ -1,4 +1,5 @@
-import { locale } from './i18n';
+import { locale, t } from './i18n';
+import { roughly } from './speed';
 
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -12,6 +13,10 @@ export function bytes(n: number): string {
 }
 
 export const perSecond = (n: number) => `${bytes(Math.round(n))}/s`;
+
+/** "4 mins left", in the words of the current language. */
+export const timeLeft = (seconds: number) =>
+  t('timeLeft', { time: roughly(seconds).map(([n, unit]) => n.toLocaleString(locale(), { style: 'unit', unit, unitDisplay: 'short' })).join(' ') });
 
 /** Zero stands for an unknown time. */
 export function when(ms: number): string {

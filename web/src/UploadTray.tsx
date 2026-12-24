@@ -1,10 +1,10 @@
 import { CheckCircle2, ChevronDown, ChevronUp, CircleAlert, RotateCw, X } from 'lucide-react';
 import { useState } from 'react';
-import { bytes, perSecond } from './format';
+import { bytes, perSecond, timeLeft } from './format';
 import { t } from './i18n';
 import { KindIcon } from './kinds';
 import { IconButton } from './ui';
-import { cancelAll, cancelUpload, clearUploads, isActive, retryUpload, uploadSpeed, useUploads, type Task } from './uploads';
+import { cancelAll, cancelUpload, clearUploads, isActive, retryUpload, uploadLeft, uploadSpeed, useUploads, type Task } from './uploads';
 
 export function UploadTray() {
   const tasks = useUploads();
@@ -17,15 +17,19 @@ export function UploadTray() {
   const total = counted.reduce((n, x) => n + x.file.size, 0);
   const sent = counted.reduce((n, x) => n + (x.status === 'done' ? x.file.size : x.sent), 0);
   const title = busy.length ? t('uploadingN', { n: busy.length }) : failed ? t('uploadsFailed', { n: failed }) : t('uploadsDone', { n: done });
-  const speed = busy.some((x) => x.sent < x.file.size) ? uploadSpeed() : undefined;
+  // Once everything is sent, only the server is still working.
+  const pace = busy.some((x) => x.sent < x.file.size) ? paceText(uploadSpeed(), uploadLeft()) : t('finishing');
   // Running and failed uploads first; long lists stay cheap to draw.
   const order = { error: 0, uploading: 1, finishing: 1, queued: 2, done: 3, cancelled: 4 };
   const shown = [...tasks].sort((a, b) => order[a.status] - order[b.status]).slice(0, 80);
   return (
     <section className="tray" aria-label={title}>
       <header>
-        <strong>{title}</strong>
-        {speed !== undefined && <small>{perSecond(speed)}</small>}
+        <div>
+          <strong>{title}</strong>
+          {/* The line keeps its place while there is nothing to show yet. */}
+          {busy.length > 0 && <small>{pace || '\u00a0'}</small>}
+        </div>
         {busy.length > 0 && <button className="text-btn" onClick={cancelAll}>{t('cancelAll')}</button>}
         <IconButton icon={open ? ChevronDown : ChevronUp} label={open ? t('collapse') : t('expand')} onClick={() => setOpen(!open)} />
         {!busy.length && <IconButton icon={X} label={t('hide')} onClick={clearUploads} />}
@@ -36,13 +40,15 @@ export function UploadTray() {
   );
 }
 
+const paceText = (speed?: number, left?: number) =>
+  [speed !== undefined && perSecond(speed), left !== undefined && timeLeft(left)].filter(Boolean).join(' · ');
+
 function Row({ x }: { x: Task }) {
   const pct = x.file.size ? Math.floor((x.sent / x.file.size) * 100) : 0;
-  // Once everything is sent, only the server is still working.
-  const speed = x.speed !== undefined && x.sent < x.file.size ? ` · ${perSecond(x.speed)}` : '';
+  const pace = x.sent < x.file.size ? paceText(x.speed, x.left) : '';
   const note = {
     queued: t('queued'),
-    uploading: `${pct}% · ${bytes(x.file.size)}${speed}`,
+    uploading: `${pct}% · ${bytes(x.file.size)}${pace && ` · ${pace}`}`,
     finishing: t('finishing'),
     done: bytes(x.file.size),
     error: x.error,

@@ -402,8 +402,8 @@ dialog::backdrop { background: rgb(12 17 27 / 55%); }
   .shell:has(.details) .fab { right: 366px; }
 }
 .tray header { display: flex; align-items: center; gap: 2px; padding: 7px 8px 7px 16px; }
-.tray header strong { flex: 1; font-weight: 600; }
-.tray header small { margin: 0 8px; white-space: nowrap; }
+.tray header > div { flex: 1; min-width: 0; display: grid; }
+.tray header strong { font-weight: 600; }
 .tray small { font-variant-numeric: tabular-nums; }
 .tray header .text-btn { font-size: 13px; margin-right: 6px; }
 .tray-bar { height: 4px; background: var(--line); }
@@ -411,6 +411,7 @@ dialog::backdrop { background: rgb(12 17 27 / 55%); }
 .tray ul { max-height: 264px; overflow-y: auto; border-top: 1px solid var(--line); }
 .tray li { display: flex; align-items: center; gap: 11px; min-height: 50px; padding: 4px 10px 4px 16px; }
 .tray li > div { flex: 1; min-width: 0; display: grid; font-size: 13.5px; }
+.tray li[data-status='uploading'] small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tray li[data-status='error'] small { color: var(--danger); }
 .tray li[data-status='cancelled'] { opacity: .55; }
 .tray li .icon-btn { width: 32px; height: 32px; }

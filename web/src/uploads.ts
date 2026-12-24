@@ -23,6 +23,8 @@ export interface Task {
   sent: number;
   /** Bytes per second; unknown during the first second. */
   speed?: number;
+  /** Estimated seconds until everything is sent; unknown at first and while nothing moves. */
+  left?: number;
   meter?: Speed;
   error: string;
   abort: AbortController;
@@ -54,13 +56,22 @@ export const useUploads = () =>
 /** Counts every file together, so many small files show a steady speed too. */
 let meter = new Speed(0);
 let speed: number | undefined;
+let left: number | undefined;
 let ticker = 0;
 export const uploadSpeed = () => speed;
+export const uploadLeft = () => left;
 
 function tick() {
   const now = performance.now();
   speed = meter.tick(now);
-  for (const x of tasks) if (x.status === 'uploading') x.speed = x.meter?.tick(now);
+  let rest = 0;
+  for (const x of tasks) {
+    if (active(x)) rest += x.file.size - x.sent;
+    if (x.status !== 'uploading') continue;
+    x.speed = x.meter?.tick(now);
+    x.left = x.meter?.left(x.file.size - x.sent);
+  }
+  left = meter.left(rest);
   emit();
 }
 
@@ -137,10 +148,12 @@ function pump() {
     running++;
     task.status = 'uploading';
     task.speed = undefined;
+    task.left = undefined;
     task.meter = new Speed(performance.now());
     if (!ticker) {
       meter = new Speed(performance.now());
       speed = undefined;
+      left = undefined;
       ticker = window.setInterval(tick, 1000);
     }
     void run(task).finally(() => {
