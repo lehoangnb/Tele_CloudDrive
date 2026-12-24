@@ -1,6 +1,76 @@
+<div align="center">
+
+<img src="web/public/icon.svg" width="88" alt="">
+
 # CloudDrive
 
-Kho tệp cá nhân kiểu Google Drive / Dropbox, chạy trên máy chủ Linux của bạn. Tệp nằm trên ổ đĩa máy chủ hoặc được mã hoá rồi gửi lên Telegram. Giao diện Việt / Anh, sáng / tối, dùng được trên điện thoại. ([English](README.en.md))
+**Kho tệp cá nhân chạy trên máy chủ Linux của bạn.**<br>
+Tệp nằm trên ổ đĩa máy chủ, hoặc được mã hoá rồi gửi lên Telegram.
+
+[![Giấy phép MIT](https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-MIT-ffb81c)](LICENSE)
+![Node.js 22.19+](https://img.shields.io/badge/Node.js-%E2%89%A5%2022.19-3c873a)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
+![Docker](https://img.shields.io/badge/Docker-2496ed)
+![PWA](https://img.shields.io/badge/PWA-5a0fc8)
+
+**Tiếng Việt** · [English](README.en.md)
+
+[Điểm đặc biệt](#điểm-đặc-biệt) · [Hình ảnh](#hình-ảnh) · [Tính năng](#tính-năng) · [Cài đặt](#cài-đặt) · [Telegram](#kết-nối-telegram) · [Sao lưu](#sao-lưu) · [Giấy phép](#giấy-phép)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/vi/drive-dark.webp">
+  <img src="docs/images/vi/drive.webp" width="900" alt="Kho tệp dạng lưới, có thư mục và ảnh thu nhỏ">
+</picture>
+
+</div>
+
+## Điểm đặc biệt
+
+- **Telegram làm ổ đĩa phụ.** Tệp được chia thành phần 19 MB và gửi vào kênh riêng tư qua bot của chính bạn. Tệp lớn đi thẳng lên Telegram, không ghi xuống đĩa, nên tải lên được cả tệp lớn hơn ổ đĩa máy chủ.
+- **Bạn chọn có mã hoá hay không.** Mặc định là AES-256-GCM, khoá chỉ nằm trên máy chủ của bạn. Cần mở tệp ngay trong Telegram thì chọn *Không mã hoá* khi tải lên.
+- **Dùng luôn thư mục có sẵn trên NAS hay máy khác** qua SSH hoặc Samba. Tệp giữ nguyên chỗ, nguyên chủ sở hữu và quyền.
+- **Xem Word, Excel, PowerPoint ngay trong trình duyệt**, không gửi tệp cho Google, Microsoft hay dịch vụ nào khác.
+- **Xem bên trong tệp nén** ZIP, RAR, 7z, TAR mà không cần giải nén.
+- **Tìm kiếm tiếng Việt không cần gõ dấu**: `hop dong` tìm ra `Hợp đồng`.
+- **Cài đặt gọn**: một tệp `install.sh` hoặc một container. Không cần MySQL, Redis hay `node_modules` trên máy chủ.
+
+## Hình ảnh
+
+### Lưu trữ trên Telegram
+
+| Hỏi mã hoá khi tải lên | Tiến độ và tốc độ mạng |
+|---|---|
+| ![Hộp thoại chọn mã hoá hay không khi tải lên Telegram](docs/images/vi/encrypt.webp) | ![Khay tải lên hiện phần trăm và tốc độ](docs/images/vi/upload.webp) |
+| **Kết nối bot theo ba bước** | **Biết tệp nằm ở đâu, có mã hoá không** |
+| ![Trang kết nối Telegram](docs/images/vi/telegram.webp) | ![Khung chi tiết của một tệp nằm trên Telegram, giao diện tối](docs/images/vi/details.webp) |
+
+### Xem trước trong trình duyệt
+
+| Word | Excel |
+|---|---|
+| ![Xem trước tệp Word](docs/images/vi/preview-word.webp) | ![Xem trước tệp Excel](docs/images/vi/preview-excel.webp) |
+| **Bên trong tệp nén** | **Tìm không cần gõ dấu** |
+| ![Danh sách tệp trong một tệp ZIP](docs/images/vi/archive.webp) | ![Gõ hop dong tìm ra Hợp đồng](docs/images/vi/search.webp) |
+
+### Chia sẻ và quản trị
+
+| Chia sẻ với người dùng hoặc bằng link | Trang công khai của người nhận |
+|---|---|
+| ![Hộp thoại chia sẻ với mật khẩu, ngày hết hạn và giới hạn lượt tải](docs/images/vi/share.webp) | ![Trang link công khai](docs/images/vi/public.webp) |
+| **Thêm thư mục ngoài qua SSH, Samba** | **Người dùng và dung lượng** |
+| ![Hộp thoại thêm thư mục ngoài](docs/images/vi/external.webp) | ![Danh sách người dùng](docs/images/vi/users.webp) |
+
+### Điện thoại
+
+<p align="center"><img src="docs/images/vi/mobile.webp" width="760" alt="CloudDrive trên điện thoại, giao diện sáng và tối"></p>
+
+<details>
+<summary><b>Danh sách phím tắt</b></summary>
+<br>
+
+![Bảng phím tắt](docs/images/vi/shortcuts.webp)
+
+</details>
 
 ## Tính năng
 
@@ -13,26 +83,33 @@ Kho tệp cá nhân kiểu Google Drive / Dropbox, chạy trên máy chủ Linux
 - **Telegram làm nơi lưu trữ**: chọn cho từng tệp, thư mục hoặc mặc định; chuyển qua lại với máy chủ bất cứ lúc nào.
 - **Thư mục ngoài**: dùng thư mục có sẵn trên máy khác hoặc ngay trên máy chủ qua SSH hay Samba; tệp giữ nguyên chỗ, không mã hoá, không đổi quyền.
 - **Quản trị**: người dùng, dung lượng từng người, hàng đợi chuyển tệp, cài đặt chung, sao lưu và khôi phục.
+- **Giao diện** Việt / Anh, sáng / tối, dùng được trên máy tính lẫn điện thoại, cài được như ứng dụng (PWA).
 
 ## Cài đặt
 
 ### Cách 1: Docker
 
-Máy chủ chạy image dựng sẵn từ registry riêng, không build tại chỗ. Trên máy Windows, build và đẩy image lên `192.168.0.220:5999/clouddrive:release`:
-
-```powershell
-docker login 192.168.0.220:5999      # chỉ cần một lần
-powershell -ExecutionPolicy Bypass -File docker-push.ps1
-```
-
-Trên máy chủ, chép [docker-compose.yml](docker-compose.yml) sang, sửa mật khẩu quản trị, cổng và nơi lưu tệp ngay trong đó rồi chạy:
+Tải mã nguồn về máy chủ rồi build image:
 
 ```bash
-docker login 192.168.0.220:5999
+git clone https://github.com/lehoangnb/Tele_CloudDrive.git clouddrive && cd clouddrive
+docker build -t clouddrive:release .
+```
+
+Mở [docker-compose.yml](docker-compose.yml), đổi dòng `image` thành `clouddrive:release`, đặt mật khẩu quản trị, cổng và nơi lưu tệp, rồi chạy:
+
+```bash
 docker compose up -d
 ```
 
-Registry chạy HTTP thì mỗi máy cần khai báo nó trong `/etc/docker/daemon.json`: `{"insecure-registries": ["192.168.0.220:5999"]}`. Dùng registry khác thì sửa dòng `image` trong `docker-compose.yml` và chạy script với `-Registry`.
+Không muốn build trên máy chủ thì dùng registry riêng: trên máy Windows, script dưới đây build và đẩy image lên. Máy chủ khi đó chỉ cần tệp `docker-compose.yml` với dòng `image` trỏ về registry.
+
+```powershell
+docker login registry.example.com      # chỉ cần một lần
+powershell -ExecutionPolicy Bypass -File docker-push.ps1 -Registry registry.example.com
+```
+
+Registry chạy HTTP thì mỗi máy cần khai báo nó trong `insecure-registries` của `/etc/docker/daemon.json`.
 
 ### Cách 2: cài trực tiếp
 
@@ -67,7 +144,7 @@ Mở `http://<ip-máy-chủ>:8080` và đăng nhập. Nếu chưa đặt tài kh
 | Cài đặt | `docker-compose.yml` | `/etc/clouddrive.env` |
 | Tệp và cơ sở dữ liệu | `./data` | `/var/lib/clouddrive` |
 | Nhật ký | `docker compose logs -f` | `journalctl -u clouddrive -f` |
-| Cập nhật | `docker compose pull && docker compose up -d` | `git pull && sudo bash install.sh` |
+| Cập nhật | `git pull && docker build -t clouddrive:release . && docker compose up -d`; dùng registry thì `docker compose pull && docker compose up -d` | `git pull && sudo bash install.sh` |
 | Quên mật khẩu | `docker exec clouddrive clouddrive reset-password <tên>` | `sudo clouddrive reset-password <tên>` |
 | Gỡ (giữ dữ liệu) | `docker compose down` | `sudo bash install.sh --uninstall` |
 
@@ -147,3 +224,13 @@ npm run typecheck && npm run build
 `node test/fake-telegram.ts` mở Telegram giả lập ở `http://127.0.0.1:8099`; dùng địa chỉ này làm Bot API, ID kênh `-1001` và token bất kỳ đúng dạng `12345:` kèm ít nhất 20 ký tự.
 
 Máy chủ: Node.js, Fastify, SQLite có sẵn trong Node (`server/`). Giao diện: React, Vite (`web/`). Bản build là một tệp `dist/server.cjs` cùng `dist/web`, không cần `node_modules`. Thư mục `vendor/` chứa SheetJS vì bản mới nhất không phát hành trên npm.
+
+## Đóng góp
+
+Báo lỗi và góp ý qua Issues. Với pull request, hãy chạy `npm test` và `npm run typecheck` trước khi gửi.
+
+## Giấy phép
+
+CloudDrive là phần mềm mã nguồn mở theo [giấy phép MIT](LICENSE): được tự do dùng, sửa và phân phối lại, kể cả cho mục đích thương mại, miễn là giữ thông báo bản quyền. Thư viện bên thứ ba giữ giấy phép riêng của chúng; SheetJS trong `vendor/` dùng Apache 2.0.
+
+CloudDrive không liên kết với Telegram, Google hay Microsoft.

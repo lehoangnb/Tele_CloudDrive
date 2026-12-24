@@ -1,21 +1,106 @@
+<div align="center">
+
+<img src="web/public/icon.svg" width="88" alt="">
+
 # CloudDrive
 
-A self-hosted drive in the spirit of Google Drive and Dropbox. Files live on your Linux server's disk, or are encrypted and stored on Telegram. Vietnamese and English, light and dark, works on phones. Previews images, video, audio, PDF, text, Word, Excel and PowerPoint right in the browser (not the old `.doc` and `.ppt` formats), and lists what is inside `.zip`, `.rar`, `.7z`, `.tar`, `.tar.gz` and `.tar.zst` archives. ([Tiếng Việt](README.md))
+**A self-hosted drive for your own Linux server.**<br>
+Files live on the server's disk, or are encrypted and stored on Telegram.
 
-Most actions have a keyboard shortcut; press `?` for the list. `Delete` moves items to the trash, and `Shift+Delete` (or holding Shift while clicking delete) deletes them forever after asking. Only owners can do the latter.
+[![MIT license](https://img.shields.io/badge/license-MIT-ffb81c)](LICENSE)
+![Node.js 22.19+](https://img.shields.io/badge/Node.js-%E2%89%A5%2022.19-3c873a)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
+![Docker](https://img.shields.io/badge/Docker-2496ed)
+![PWA](https://img.shields.io/badge/PWA-5a0fc8)
+
+[Tiếng Việt](README.md) · **English**
+
+[Highlights](#highlights) · [Screenshots](#screenshots) · [Features](#features) · [Install](#install) · [Telegram](#telegram-storage) · [Backup](#backup) · [License](#license)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/drive-dark.webp">
+  <img src="docs/images/en/drive.webp" width="900" alt="The drive in grid view, with folders and thumbnails">
+</picture>
+
+</div>
+
+## Highlights
+
+- **Telegram as a second disk.** Files are split into 19 MB pieces and sent to a private channel through your own bot. Large files pass straight through without touching the server's disk, so they can be bigger than the disk itself.
+- **Encryption is your choice.** AES-256-GCM is the default, with keys kept only on your server. To open files right inside Telegram, choose *Do not encrypt* when uploading.
+- **Use folders you already have** on a NAS or another machine over SSH or Samba. Files stay in place with their owner and permissions.
+- **Word, Excel and PowerPoint previews in the browser**, without sending files to Google, Microsoft or anyone else.
+- **Look inside archives** (ZIP, RAR, 7z, TAR) without extracting them.
+- **Accent-insensitive search**: `hop dong` finds `Hợp đồng`.
+- **Small footprint**: one `install.sh` file or one container. No MySQL, Redis or `node_modules` on the server.
+
+## Screenshots
+
+### Telegram storage
+
+| Choose encryption while uploading | Progress and network speed |
+|---|---|
+| ![Dialog asking whether to encrypt an upload to Telegram](docs/images/en/encrypt.webp) | ![Upload tray with percentage and speed](docs/images/en/upload.webp) |
+| **Connect a bot in three steps** | **See where a file is and whether it is encrypted** |
+| ![Telegram connection page](docs/images/en/telegram.webp) | ![Details of a file stored on Telegram, dark theme](docs/images/en/details.webp) |
+
+### Previews in the browser
+
+| Word | Excel |
+|---|---|
+| ![Word preview](docs/images/en/preview-word.webp) | ![Excel preview](docs/images/en/preview-excel.webp) |
+| **Inside an archive** | **Search without accents** |
+| ![List of files in a ZIP archive](docs/images/en/archive.webp) | ![Typing hop dong finds Hợp đồng](docs/images/en/search.webp) |
+
+### Sharing and administration
+
+| Share with people or by link | What the recipient sees |
+|---|---|
+| ![Share dialog with password, expiry and download limit](docs/images/en/share.webp) | ![Public link page](docs/images/en/public.webp) |
+| **Add external folders over SSH or Samba** | **Users and storage** |
+| ![Dialog for adding an external folder](docs/images/en/external.webp) | ![List of users](docs/images/en/users.webp) |
+
+### On a phone
+
+<p align="center"><img src="docs/images/en/mobile.webp" width="760" alt="CloudDrive on a phone, light and dark"></p>
+
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
+<br>
+
+![Table of shortcuts](docs/images/en/shortcuts.webp)
+
+</details>
+
+## Features
+
+- **Files and folders**: drag and drop whole folders, chunked uploads that resume after a dropped connection, ZIP downloads, move, copy, rename, stars, recent files, trash and version history.
+- **Previews** for images, video, audio, PDF, text, Word, Excel and PowerPoint, plus text editing on the web. The old `.doc` and `.ppt` formats have no preview.
+- **Archive listings** for `.zip`, `.rar`, `.7z`, `.tar`, `.tar.gz` and `.tar.zst`. Not yet `.xz`, `.bz2` or `.iso`.
+- **Sharing** with other users (view or edit), or by public link with a password, expiry date and download limit.
+- **Storage choice** per file, per folder or by default, and files can move between the server and Telegram at any time.
+- **Keyboard shortcuts** for most actions; press `?` for the list. `Delete` moves items to the trash, and `Shift+Delete` (or holding Shift while clicking delete) deletes them forever after asking. Only owners can do the latter.
+- **Administration**: users, quotas, transfer queue, general settings, backup and restore.
+- **Vietnamese and English, light and dark**, on desktop and phone, installable as an app (PWA).
 
 ## Install
 
 **Docker**
 
-The server runs a ready-made image from a private registry. On Windows, `docker-push.ps1` builds it and pushes the single tag `192.168.0.220:5999/clouddrive:release`. Copy [docker-compose.yml](docker-compose.yml) to the server, set the admin password, port and data folder in it, then run:
+Get the source onto the server and build the image:
 
 ```bash
-docker login 192.168.0.220:5999
+git clone https://github.com/lehoangnb/Tele_CloudDrive.git clouddrive && cd clouddrive
+docker build -t clouddrive:release .
+```
+
+In [docker-compose.yml](docker-compose.yml), change `image` to `clouddrive:release`, set the admin password, port and data folder, then run:
+
+```bash
 docker compose up -d
 ```
 
-A registry without HTTPS must be listed under `insecure-registries` in `/etc/docker/daemon.json`. For another registry, change `image` in `docker-compose.yml` and pass `-Registry` to the script.
+To avoid building on the server, use a registry of your own: on Windows, `docker-push.ps1 -Registry registry.example.com` builds and pushes the image. The server then needs only `docker-compose.yml`, with `image` pointing at the registry. A registry without HTTPS must be listed under `insecure-registries` in `/etc/docker/daemon.json`.
 
 **Directly on Linux** (systemd, x86_64 or arm64)
 
@@ -43,7 +128,7 @@ Open `http://<server-ip>:8080` and sign in. If you did not set an admin account 
 |---|---|---|
 | Settings | `docker-compose.yml` | `/etc/clouddrive.env` |
 | Data | `./data` | `/var/lib/clouddrive` |
-| Update | `docker compose pull && docker compose up -d` | `git pull && sudo bash install.sh` |
+| Update | `git pull && docker build -t clouddrive:release . && docker compose up -d`; with a registry, `docker compose pull && docker compose up -d` | `git pull && sudo bash install.sh` |
 | Reset a password | `docker exec clouddrive clouddrive reset-password <user>` | `sudo clouddrive reset-password <user>` |
 | Remove, keep data | `docker compose down` | `sudo bash install.sh --uninstall` |
 
@@ -95,3 +180,15 @@ Restore on the same page; the current database is first saved under `backups/` i
 ## Development
 
 `npm ci`, then `npm run dev:server` and `npm run dev:web`. `npm test` uses fake Telegram and SFTP servers, so neither a bot nor another machine is needed.
+
+The server uses Node.js, Fastify and Node's built-in SQLite (`server/`); the client uses React and Vite (`web/`). `vendor/` holds SheetJS because its latest release is not published on npm.
+
+## Contributing
+
+Report bugs and ideas through Issues. Before sending a pull request, run `npm test` and `npm run typecheck`.
+
+## License
+
+CloudDrive is open source under the [MIT License](LICENSE): use, change and redistribute it freely, commercially too, as long as the copyright notice stays. Third-party libraries keep their own licenses; SheetJS in `vendor/` is under Apache 2.0.
+
+CloudDrive is not affiliated with Telegram, Google or Microsoft.
