@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
-import { after, before, describe, test } from 'node:test';
-import { connectRemote, isCode, type Remote, type RemoteConfig, type RemotePath } from '../server/remote.ts';
+import { after, before, describe, mock, test } from 'node:test';
+import { connectRemote, denied, isCode, type Remote, type RemoteConfig, type RemotePath } from '../server/remote.ts';
+import type { SmbRemote } from '../server/smb.ts';
 import { LOGIN, startFakeSftp } from './fake-sftp.ts';
 import { setup } from './helpers.ts';
 
@@ -255,6 +256,38 @@ for (const s of servers) {
       assert.equal(await m.over.trash(), 0);
       assert.deepEqual(await m.over.names(), ['D']);
       assert.equal(t.ctx.nodes.row(inside.id), undefined);
+    });
+
+    test('says that items are in the trash when they cannot be deleted for good', async () => {
+      const m = await mount('Stuck');
+      const { id: dir } = await t.admin.ok('POST', '/api/folders', { parentId: m.folder, name: 'D' });
+      const rmdir = mock.method(Object.getPrototypeOf(m.over.remote) as Remote, 'rmdir', async () => {
+        throw denied('why');
+      });
+      try {
+        const res = await t.admin.fails('external_kept', 'POST', '/api/actions/delete', { ids: [dir], skipTrash: true });
+        assert.deepEqual([res.statusCode, res.json().reason, res.json().message], [403, 'external_denied', 'why']);
+        assert.deepEqual(await m.over.names(), []);
+        assert.ok(t.ctx.nodes.row(dir)?.trashed_at);
+        await t.admin.fails('external_kept', 'DELETE', '/api/trash');
+      } finally {
+        rmdir.mock.restore();
+      }
+      await t.admin.ok('DELETE', '/api/trash');
+      assert.equal(await m.over.trash(), 0);
+    });
+
+    test('read-only items can be deleted for good', { skip: s.kind !== 'smb' }, async () => {
+      const m = await mount('Locked');
+      const smb = m.over.remote as SmbRemote;
+      await smb.mkdir(['D']);
+      await smb.mkdir(['D', 'Sub']);
+      await m.over.put(['D', 'Sub', 'f.txt'], 'f');
+      for (const p of [['D', 'Sub', 'f.txt'], ['D', 'Sub'], ['D']]) assert.equal(await smb.setReadOnly(p, true), true);
+      const dir = await find(m.folder, 'D');
+      await t.admin.ok('POST', '/api/actions/delete', { ids: [dir.id], skipTrash: true });
+      assert.equal(await m.over.trash(), 0);
+      assert.deepEqual(await m.over.names(), []);
     });
 
     test('moves between storages keep links, stars and history', async () => {

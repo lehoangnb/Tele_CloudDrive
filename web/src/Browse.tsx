@@ -122,7 +122,7 @@ export function ViewPage({ me }: { me: Me }) {
               icon={Trash2}
               onClick={async () => {
                 if (!(await confirm(t('confirmEmpty'), t('cannotUndo'), t('emptyTrash')))) return;
-                await attempt(async () => (await api('DELETE', '/api/trash', undefined, inBackground), refresh()));
+                await attempt(async () => api('DELETE', '/api/trash', undefined, inBackground).finally(refresh));
               }}
             >
               {t('emptyTrash')}
@@ -247,9 +247,9 @@ function Explorer(p: ExplorerProps) {
     const names = `${list.slice(0, 4).map((i) => i.name).join(', ')}${list.length > 4 ? '…' : ''}`;
     if (!(await confirm(t('confirmDelete', { n: list.length }), `${names}\n${t('cannotUndo')}`, t('deleteForever'), true))) return;
     await attempt(async () => {
-      await act('delete', list.map((i) => i.id), { skipTrash: !trash }, inBackground);
+      // Also after a failure, which can leave items in the trash or delete only some of them.
+      await act('delete', list.map((i) => i.id), { skipTrash: !trash }, inBackground).finally(refresh);
       toast(t('deletedN', { n: list.length }));
-      await refresh();
     });
   };
   /** Holding Shift skips the trash. Only owners may do that, since nobody could bring the items back. */

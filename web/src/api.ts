@@ -89,7 +89,9 @@ export function errorText(e: unknown): string {
   if (e instanceof ApiFailure) {
     const key = `err_${e.code}`;
     const why = e.code.startsWith('external_') && e.data.message ? ` (${e.data.message})` : '';
-    if (hasKey(key)) return t(key, e.data as Record<string, string>) + why;
+    // Some errors say what came of the work and name another error as the reason.
+    const reason = `err_${e.data.reason}`;
+    if (hasKey(key)) return t(key, e.data as Record<string, string>) + (hasKey(reason) ? ` ${t(reason)}` : '') + why;
   }
   return t('err_server_error');
 }

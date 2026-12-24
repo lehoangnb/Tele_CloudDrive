@@ -26,6 +26,8 @@ const REPLY_MS = 60_000;
 const REPARSE_POINT = 0x400;
 const OPEN_REPARSE_POINT = 0x200000;
 const NAME_INVALID = 0xc0000033;
+/** What Windows and Samba answer when asked to delete something marked read-only. */
+const CANNOT_DELETE = 0xc0000121;
 const LOGON_FAILURE = 0xc000006d;
 const GUEST_OR_ANONYMOUS = 3;
 /** Statuses that mean the sign-in itself is no longer valid: signed out, expired, or the share went away. */
@@ -87,7 +89,7 @@ function translate(e: unknown): Error {
     case 'ENOSPC':
       return full();
     default:
-      return failed(e.statusName ?? e.message);
+      return Object.assign(failed(e.statusName ?? e.message), { cause: e });
   }
 }
 
@@ -267,15 +269,42 @@ export class SmbRemote implements Remote {
     );
   }
 
+  /** Sets or clears the read-only mark. Tells whether that changed anything. */
+  setReadOnly(path: RemotePath, on: boolean): Promise<boolean> {
+    const access = FileAccess.FILE_READ_ATTRIBUTES | FileAccess.FILE_WRITE_ATTRIBUTES;
+    return this.using(path, access, CreateDisposition.OPEN, OPEN_REPARSE_POINT, async (open) => {
+      const old = open.meta.fileAttributes;
+      const attributes = on ? old | FileAttribute.READONLY : old & ~FileAttribute.READONLY;
+      if (attributes === old) return false;
+      const basic = Buffer.alloc(40); // zero leaves a field as it is, so "no attributes" has a value of its own
+      basic.writeUInt32LE(attributes || FileAttribute.NORMAL, 32);
+      await this.setInfo(open, FileInformationClass.FileBasicInformation, basic);
+      return true;
+    });
+  }
+
+  /** Read-only items can be renamed, and so reach the trash, but not deleted until the mark is gone. */
+  private async remove(path: RemotePath, attempt: () => Promise<void>) {
+    try {
+      await attempt();
+    } catch (e) {
+      const { cause } = e as Error;
+      if (!(cause instanceof SmbError) || cause.status !== CANNOT_DELETE || !(await this.setReadOnly(path, false))) throw e;
+      await attempt();
+    }
+  }
+
   unlink(path: RemotePath, link = false) {
     const options = CreateOptions.DELETE_ON_CLOSE | (link ? OPEN_REPARSE_POINT : CreateOptions.NON_DIRECTORY_FILE);
-    return this.using(path, FileAccess.DELETE, CreateDisposition.OPEN, options, async () => {});
+    return this.remove(path, () => this.using(path, FileAccess.DELETE, CreateDisposition.OPEN, options, async () => {}));
   }
 
   rmdir(path: RemotePath) {
     // Unlike the flag that `unlink` uses, this reports a folder that is not empty instead of quietly keeping it.
-    return this.using(path, FileAccess.DELETE, CreateDisposition.OPEN, CreateOptions.DIRECTORY_FILE, (open) =>
-      this.setInfo(open, FileInformationClass.FileDispositionInformation, Buffer.from([1])),
+    return this.remove(path, () =>
+      this.using(path, FileAccess.DELETE, CreateDisposition.OPEN, CreateOptions.DIRECTORY_FILE, (open) =>
+        this.setInfo(open, FileInformationClass.FileDispositionInformation, Buffer.from([1])),
+      ),
     );
   }
 

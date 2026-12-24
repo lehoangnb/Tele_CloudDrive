@@ -545,6 +545,7 @@ const S = {
   ],
   err_external_root: ['Không di chuyển hay xoá được thư mục ngoài. Hãy ngắt nó trong phần Quản trị.', 'An external folder cannot be moved or deleted. Disconnect it in Administration.'],
   err_external_changed: ['Có thay đổi trong lúc di chuyển nên đã dừng lại. Chưa mục gốc nào bị xoá.', 'Something changed during the move, so it stopped. None of the originals were deleted.'],
+  err_external_kept: ['Chưa xoá hẳn được. Những gì còn lại nằm trong thùng rác, có thể đã mất một phần nội dung.', 'Not everything could be deleted for good. What is left is in the trash and may have lost some of its contents.'],
   err_external_left: ['Đã chép xong, nhưng một số mục gốc không xoá được hoặc vừa thay đổi nên vẫn còn ở chỗ cũ.', 'Everything was copied, but some originals could not be deleted or had just changed, so they are still in the old place.'],
   err_external_too_big: ['Thư mục có quá nhiều mục hoặc quá nhiều cấp để làm trong một lần.', 'The folder has too many items or levels to handle at once.'],
   err_external_bad_host: ['Hãy nhập địa chỉ IP hoặc tên máy, không kèm smb:// hay cổng.', 'Enter an IP address or host name, without smb:// or a port.'],

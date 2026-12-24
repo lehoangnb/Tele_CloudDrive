@@ -607,7 +607,11 @@ export class External {
         }
       }).catch((e) => (problem ??= e));
     }
-    if (problem) throw problem;
+    if (!problem) return;
+    if (!(problem instanceof ApiError)) throw problem;
+    // Whatever went wrong, the items are still in the trash, which is not where someone who skipped it would look.
+    const { status, code, details } = problem;
+    throw Object.assign(new ApiError(status, 'external_kept', { ...details, reason: code }), { cause: problem });
   }
 
   /** Deletes items for good in one go. They pass through the trash, so what fails to go away can still be found there. */
