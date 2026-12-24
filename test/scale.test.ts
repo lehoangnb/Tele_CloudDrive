@@ -42,6 +42,34 @@ test('what every page asks for does not go through all items of an account', asy
   }
 });
 
+test('checking the rights to one item does not go through everything shared with that person', async () => {
+  const t = await setup();
+  try {
+    const { db } = t.ctx;
+    const bob = await t.user('bobby');
+    const folder = await t.admin.ok('POST', '/api/folders', { name: 'shared', parentId: null });
+    const file = await t.admin.upload('in.txt', Buffer.from('x'), { parentId: folder.id });
+    db.run("INSERT INTO shares(node_id,user_id,role,created_at) VALUES(?,?,'viewer',0)", folder.id, bob.id);
+
+    const asked = new Set<string>();
+    const all = db.all;
+    db.all = function (this: typeof db, sql: string, ...params: never[]) {
+      if (sql.includes('s.role')) asked.add(sql);
+      return all.call(this, sql, ...params);
+    } as typeof db.all;
+    assert.equal((await bob.ok('GET', `/api/nodes/${file.id}`)).role, 'viewer');
+    db.run("INSERT INTO shares(node_id,user_id,role,created_at) VALUES(?,?,'editor',0)", file.id, bob.id);
+    assert.equal((await bob.ok('GET', `/api/nodes/${file.id}`)).role, 'editor');
+    db.all = all;
+
+    assert.equal(asked.size, 1);
+    const plan = db.raw.prepare(`EXPLAIN QUERY PLAN ${[...asked][0]}`).all(file.id, bob.id).map((r) => String(r.detail));
+    assert.ok(plan.some((d) => /^SEARCH s .*node_id=\? AND user_id=\?/.test(d)), plan.join('\n'));
+  } finally {
+    await t.close();
+  }
+});
+
 test('slow reads leave the server free, report errors and survive a restored backup', async () => {
   const t = await setup();
   try {

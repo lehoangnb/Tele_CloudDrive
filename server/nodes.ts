@@ -74,7 +74,8 @@ export class Nodes {
     if (node.owner_id === userId) return 'owner';
     if (node.trashed_at) return null;
     const rows = this.ctx.db.all<{ role: Role }>(
-      `${ANCESTORS} SELECT s.role FROM shares s JOIN up ON up.id=s.node_id WHERE s.user_id=?2`,
+      // CROSS JOIN makes SQLite start from the few folders above instead of everything shared with the user.
+      `${ANCESTORS} SELECT s.role FROM up CROSS JOIN shares s ON s.node_id=up.id WHERE s.user_id=?2`,
       node.id,
       userId,
     );
