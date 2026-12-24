@@ -329,6 +329,23 @@ for (const s of servers) {
       assert.ok((await t.admin.req('GET', `/api/zip/${ticket}`)).body.includes('Shared/Pics/p.txt'));
     });
 
+    test('public links to a single file', async () => {
+      const m = await mount('Single');
+      await m.over.put(['one.txt'], 'ONE');
+      const f = await find(m.folder, 'one.txt');
+      const { token } = await t.admin.ok('POST', `/api/nodes/${f.id}/links`, {});
+      const visitor = t.client();
+      const seen = await visitor.ok('GET', `/api/public/${token}`);
+      assert.deepEqual([seen.item.name, seen.item.size, seen.items], ['one.txt', 3, []]);
+      assert.deepEqual(seen.crumbs, [{ id: f.id, name: 'one.txt' }]);
+      assert.equal((await visitor.req('GET', `/api/public/${token}/files/${f.id}?dl=1`)).body, 'ONE');
+      await m.over.edit(['one.txt'], 'CHANGED');
+      assert.equal((await visitor.ok('GET', `/api/public/${token}`)).item.size, 7);
+      await m.over.put(['other.txt'], 'x');
+      await m.over.remote.unlink(['one.txt']);
+      await visitor.fails('link_not_found', 'GET', `/api/public/${token}`);
+    });
+
     test('thumbnails last until the file changes', async () => {
       const m = await mount('Thumbs');
       const f = await t.admin.upload('p.png', Buffer.from('x'), { parentId: m.folder });

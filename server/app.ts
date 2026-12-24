@@ -148,7 +148,9 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
   app.get<P<'token'> & Q<'folder'>>('/api/public/:token', async (req) => {
     const { link, node: root } = links.open(req.params.token);
     if (!links.unlocked(req, link)) return { locked: true };
-    await external.refresh(links.item(req, req.params.token, req.query.folder).node.id);
+    const before = links.item(req, req.params.token, req.query.folder).node;
+    // Only folders can be listed. A file is brought up to date along with the folder it is in.
+    await external.refresh(before.type === 'folder' ? before.id : before.parent_id);
     const { node } = links.item(req, req.params.token, req.query.folder);
     if (node === root || node.id === root.id) links.countView(link);
     const crumbs: { id: string; name: string }[] = [];
