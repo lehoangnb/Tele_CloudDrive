@@ -88,12 +88,15 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
     e.target.value = '';
   };
 
+  const uploadItems = () => [
+    { label: t('uploadFiles'), icon: Upload, run: () => pick(files.current!) },
+    { label: t('uploadFolder'), icon: FolderUp, run: () => pick(folder.current!) },
+  ];
   const newMenu = (el: Element) =>
     openMenu(
       el,
       [
-        { label: t('uploadFiles'), icon: Upload, run: () => pick(files.current!) },
-        { label: t('uploadFolder'), icon: FolderUp, run: () => pick(folder.current!) },
+        ...uploadItems(),
         'line',
         { label: t('newFolder'), icon: FolderPlus, run: () => newFolder(target.id) },
         { label: t('newTextFile'), icon: FilePlus2, run: () => newTextFile(target.id, me) },
@@ -193,6 +196,12 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
         <div className="drop-veil">
           <div><Upload size={34} /><strong>{t('dropHere', { name: target.name })}</strong></div>
         </div>
+      )}
+      {/* Only where the uploaded files will show up. */}
+      {(loc.pathname === '/' || target.id) && (
+        <button className="fab" title={t('upload')} aria-label={t('upload')} aria-haspopup="menu" onClick={(e) => openMenu(e.currentTarget, uploadItems())}>
+          <Upload size={24} strokeWidth={2.2} />
+        </button>
       )}
       <UploadTray />
     </div>

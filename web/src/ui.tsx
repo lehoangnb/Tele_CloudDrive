@@ -98,7 +98,9 @@ const menu = createStore<{ x: number; y: number; right?: boolean; up?: boolean; 
 export const openMenuAt = (x: number, y: number, items: MenuEntry[]) => menu.set({ x, y, items });
 export function openMenu(anchor: Element, items: MenuEntry[], align: 'left' | 'right' = 'right') {
   const r = anchor.getBoundingClientRect();
-  menu.set({ x: align === 'right' ? r.right : r.left, y: r.bottom + 6, right: align === 'right', items });
+  // Buttons at the bottom of the screen open their menu upwards instead of having it cover them.
+  const up = r.top > innerHeight * 0.75;
+  menu.set({ x: align === 'right' ? r.right : r.left, y: up ? r.top - 6 : r.bottom + 6, right: align === 'right', up, items });
 }
 
 function MenuLayer() {
@@ -111,7 +113,7 @@ function MenuLayer() {
     const { offsetWidth: w, offsetHeight: h } = ref.current;
     setPos({
       left: Math.max(8, Math.min(m.right ? m.x - w : m.x, innerWidth - w - 8)),
-      top: Math.max(8, Math.min(m.y, innerHeight - h - 8)),
+      top: Math.max(8, Math.min(m.up ? m.y - h : m.y, innerHeight - h - 8)),
     });
     ref.current.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
     const close = (e: Event) => {

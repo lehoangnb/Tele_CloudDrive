@@ -380,6 +380,14 @@ dialog::backdrop { background: rgb(12 17 27 / 55%); }
 .my-links .name { font-weight: 500; }
 
 .tray { position: fixed; z-index: 30; right: 20px; bottom: 20px; width: min(370px, calc(100vw - 24px)); border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); overflow: hidden; }
+/* The upload button keeps its place; the tray sits above it, and lists can scroll clear of it. */
+.fab { position: fixed; z-index: 15; right: 40px; bottom: 40px; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 18px; background: var(--brand); color: var(--on-brand); box-shadow: var(--shadow); }
+.fab:hover { background: var(--brand-strong); }
+.fab ~ .tray { bottom: 110px; }
+.shell:has(.fab) .content { padding-bottom: 96px; }
+@media (min-width: 1081px) {
+  .shell:has(.details) .fab { right: 366px; }
+}
 .tray header { display: flex; align-items: center; gap: 2px; padding: 7px 8px 7px 16px; }
 .tray header strong { flex: 1; font-weight: 600; }
 .tray header .text-btn { font-size: 13px; margin-right: 6px; }
@@ -545,7 +553,7 @@ summary { cursor: pointer; font-weight: 500; padding-block: 4px; }
 /* ---- notches and home bars, when installed on a phone ---- */
 .shell, .signin, .public, .preview { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .toasts { margin-bottom: env(safe-area-inset-bottom); }
-.tray { margin: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0; }
+.tray, .fab { margin: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0; }
 
 /* ---- smaller screens ---- */
 @media (max-width: 1080px) {
@@ -580,6 +588,9 @@ summary { cursor: pointer; font-weight: 500; padding-block: 4px; }
   .my-links li { flex-wrap: wrap; }
   .my-links li > div { flex-basis: calc(100% - 40px); }
   .tray { right: 12px; bottom: 12px; }
+  .fab { right: 16px; bottom: 16px; }
+  .fab ~ .tray { bottom: 86px; }
+  body:has(.fab) .toasts { bottom: 86px; }
 }
 @media (max-width: 520px) {
   .tabs { flex-wrap: wrap; gap: 0; }

@@ -86,6 +86,7 @@ const S = {
 
   // browsing
   newItem: ['Tạo mới', 'New'],
+  upload: ['Tải lên', 'Upload'],
   uploadFiles: ['Tải tệp lên', 'Upload files'],
   uploadFolder: ['Tải thư mục lên', 'Upload folder'],
   newFolder: ['Thư mục mới', 'New folder'],
