@@ -319,7 +319,7 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
       const node = nodes.one(req.user, req.params.id, { trashed: !!row?.trashed_at });
       return {
         ...node,
-        stats: node.type === 'folder' ? nodes.stats(node.id) : null,
+        stats: node.type === 'folder' ? await nodes.stats(node.id) : null,
         versions: node.type === 'file' ? nodes.versions(node.id) : [],
         activity: db.all(
           'SELECT user_name userName, action, detail, created_at createdAt FROM activity WHERE node_id=? ORDER BY id DESC LIMIT 30',
@@ -563,6 +563,8 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     await app.register(fastifyStatic, {
       root: config.webDir,
       wildcard: false,
+      // build.mjs leaves a compressed copy next to each large file.
+      preCompressed: true,
       setHeaders: (res, file) => {
         res.header('cache-control', /[\\/]assets[\\/]/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache');
         if (file.endsWith('.html')) res.header('content-security-policy', APP_CSP);
@@ -602,6 +604,7 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     await jobs.stop();
     await ctx.worker.stop();
     await ctx.telegram.close();
+    await db.stopReader();
     db.close();
   });
   return { app, ctx };

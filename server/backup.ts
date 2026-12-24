@@ -93,7 +93,7 @@ export class Backup {
     const { db, storage } = this.ctx;
     const tmp = storage.tmpPath(`backup-${newId()}`);
     try {
-      db.run('VACUUM INTO ?', tmp);
+      await db.slow('VACUUM INTO ?', tmp);
       const copy = new DatabaseSync(tmp);
       // Telegram revokes a sign-in used from two places. Signed-in devices and half-finished uploads mean nothing on another day.
       copy.exec('PRAGMA journal_mode=DELETE; DELETE FROM sessions; DELETE FROM uploads; DELETE FROM settings WHERE key=\'tg_session\';');
@@ -131,11 +131,13 @@ export class Backup {
 
       await worker.stop();
       try {
-        jobs.requireIdle();
-        db.run('VACUUM INTO ?', path.join(config.dataDir, previous));
-        db.replaceWith(next);
-        settings.reload();
-        external.prune(true);
+        await db.alone(() => {
+          jobs.requireIdle();
+          db.run('VACUUM INTO ?', path.join(config.dataDir, previous));
+          db.replaceWith(next);
+          settings.reload();
+          external.prune(true);
+        });
       } finally {
         worker.start();
       }

@@ -1,10 +1,19 @@
 // Bundles the server into one dependency-free file and builds the web client.
 import { build as esbuild } from 'esbuild';
 import { build as vite } from 'vite';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 await vite({ logLevel: 'warn' });
+// The server sends these copies to browsers that take them, which is all of them; Brotli only works over HTTPS.
+const assets = 'dist/web/assets';
+for (const name of readdirSync(assets).filter((f) => /\.(js|css)$/.test(f))) {
+  const data = readFileSync(`${assets}/${name}`);
+  if (data.length < 1024) continue;
+  writeFileSync(`${assets}/${name}.br`, brotliCompressSync(data));
+  writeFileSync(`${assets}/${name}.gz`, gzipSync(data, { level: 9 }));
+}
 await esbuild({
   entryPoints: ['server/main.ts'],
   outfile: 'dist/server.cjs',

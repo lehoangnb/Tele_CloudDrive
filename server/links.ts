@@ -50,7 +50,8 @@ export class Links {
   mine(user: User) {
     return this.ctx.db
       .all<LinkRow & { name: string; type: string; mime: string }>(
-        `SELECT l.*, n.name, n.type, n.mime FROM links l JOIN nodes n ON n.id=l.node_id
+        // CROSS JOIN makes SQLite start from the few links instead of everything the user owns.
+        `SELECT l.*, n.name, n.type, n.mime FROM links l CROSS JOIN nodes n ON n.id=l.node_id
          WHERE n.owner_id=? AND n.trashed_at IS NULL ORDER BY l.created_at DESC`,
         user.id,
       )

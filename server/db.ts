@@ -1,5 +1,6 @@
 import { renameSync, rmSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
+import { Worker } from 'node:worker_threads';
 
 const MIGRATIONS = [
   `
@@ -182,7 +183,30 @@ const MIGRATIONS = [
     PRIMARY KEY (upload_id, idx)
   ) WITHOUT ROWID;
   `,
+  /*
+   * One account may own millions of mirrored items, so what is asked for often must not go through all it owns: the
+   * files that take up storage here, and what is in the trash.
+   */
+  `
+  CREATE INDEX nodes_stored ON nodes(owner_id, blob_id) WHERE blob_id IS NOT NULL;
+  CREATE INDEX nodes_trashed ON nodes(owner_id, trashed_at) WHERE trash_root=id;
+  `,
 ];
+
+/** What the thread behind `Db.slow` runs. Kept as text because the server is bundled into a single file. */
+const READER = `
+  const { parentPort, workerData } = require('node:worker_threads');
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(workerData, { readOnly: true });
+  db.exec('PRAGMA busy_timeout=5000');
+  parentPort.on('message', ({ id, sql, params }) => {
+    try {
+      parentPort.postMessage({ id, rows: db.prepare(sql).all(...params) });
+    } catch (e) {
+      parentPort.postMessage({ id, error: e.message });
+    }
+  });
+`;
 
 export class Db {
   raw!: DatabaseSync;
@@ -190,6 +214,10 @@ export class Db {
   private cache = new Map<string, StatementSync>();
   private depth = 0;
   private pending: (() => void)[] = [];
+  private reader: Worker | undefined;
+  private waiting = new Map<number, { resolve: (rows: never[]) => void; reject: (e: Error) => void }>();
+  private asked = 0;
+  private held: Promise<void> | undefined;
 
   constructor(file: string) {
     this.file = file;
@@ -267,6 +295,57 @@ export class Db {
     return Number(this.stmt(sql).run(...params).changes);
   }
 
+  /**
+   * Like `all`, for reads that may go through millions of rows. Those run on a thread of their own, because everyone
+   * else would have to wait for them here. It sees only what is committed.
+   */
+  async slow<T>(sql: string, ...params: SQLInputValue[]): Promise<T[]> {
+    while (this.held) await this.held;
+    const reader = (this.reader ??= this.startReader());
+    return new Promise<T[]>((resolve, reject) => {
+      const id = ++this.asked;
+      this.waiting.set(id, { resolve, reject });
+      reader.ref();
+      reader.postMessage({ id, sql, params });
+    });
+  }
+
+  private startReader(): Worker {
+    const reader = new Worker(READER, { eval: true, workerData: this.file });
+    const gone = (e: Error) => {
+      if (this.reader !== reader) return;
+      this.reader = undefined;
+      for (const w of this.waiting.values()) w.reject(e);
+      this.waiting.clear();
+    };
+    reader.on('message', ({ id, rows, error }: { id: number; rows: never[]; error?: string }) => {
+      const w = this.waiting.get(id);
+      this.waiting.delete(id);
+      // An idle thread must not keep the process alive.
+      if (!this.waiting.size) reader.unref();
+      if (error === undefined) w?.resolve(rows);
+      else w?.reject(new Error(error));
+    });
+    reader.on('error', gone);
+    reader.on('exit', () => gone(new Error('The database is closing.')));
+    return reader;
+  }
+
+  /** Runs `job`, which must be synchronous, while nothing else has the database file open. Slow reads wait meanwhile. */
+  async alone<T>(job: () => T): Promise<T> {
+    while (this.held) await this.held;
+    let release!: () => void;
+    this.held = new Promise((resolve) => (release = resolve));
+    try {
+      while (this.waiting.size) await new Promise((r) => setTimeout(r, 20));
+      await this.reader?.terminate();
+      return job();
+    } finally {
+      this.held = undefined;
+      release();
+    }
+  }
+
   /** Runs `fn` atomically. `fn` must be synchronous; nested calls join the outer transaction. */
   tx<T>(fn: () => T): T {
     if (this.depth > 0) return fn();
@@ -294,7 +373,7 @@ export class Db {
     else job();
   }
 
-  /** Swaps the database file for `other` in one synchronous step, so no request sees it half done. */
+  /** Swaps the database file for `other` in one synchronous step, so no request sees it half done. Call within `alone`. */
   replaceWith(other: string) {
     this.close();
     try {
@@ -303,6 +382,11 @@ export class Db {
     } finally {
       this.open();
     }
+  }
+
+  /** Ends the thread for slow reads, along with whatever it is doing. */
+  async stopReader() {
+    await this.reader?.terminate();
   }
 
   close() {

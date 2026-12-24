@@ -116,9 +116,9 @@ export class Nodes {
 
   // ---- reading ----
 
-  private select(userId: string, where: string, params: (string | number | null)[], tail = '', prefix = ''): JoinedRow[] {
+  private select(userId: string, where: string, params: (string | number | null)[], tail = ''): JoinedRow[] {
     return this.ctx.db.all<JoinedRow>(
-      `${prefix} SELECT n.*, b.storage, b.target, b.last_error, b.encrypt, b.has_thumb, u.name owner_name,
+      `SELECT n.*, b.storage, b.target, b.last_error, b.encrypt, b.has_thumb, u.name owner_name,
         CASE WHEN b.target IS NOT NULL THEN (SELECT COALESCE(SUM(size),0) FROM blob_chunks WHERE blob_id=b.id) END sent,
         EXISTS(SELECT 1 FROM stars WHERE user_id=?1 AND node_id=n.id) starred,
         EXISTS(SELECT 1 FROM shares WHERE node_id=n.id) shared,
@@ -215,37 +215,48 @@ export class Nodes {
     }
   }
 
-  search(user: User, q: string, type: string) {
+  async search(user: User, q: string, type: string) {
     const terms = foldText(q).split(/\s+/).filter(Boolean).slice(0, 8);
     const filter = TYPE_FILTERS[type];
     if (!terms.length && !filter) return [];
     const like = terms.map((t) => `%${t.replace(/[\\%_]/g, '\\$&')}%`);
     const where = [
       'n.trashed_at IS NULL',
-      '(n.owner_id=?1 OR n.id IN (SELECT id FROM reach))',
+      // The plus keeps SQLite from using an index here: looking up most of the table one by one takes far longer than reading it.
+      '(+n.owner_id=?1 OR n.id IN (SELECT id FROM reach))',
       ...like.map((_, i) => `n.search_name LIKE ?${i + 2} ESCAPE '\\'`),
       ...(filter ? [filter] : []),
     ].join(' AND ');
-    return this.select(
-      user.id,
-      where,
-      like,
-      'ORDER BY n.type DESC, n.updated_at DESC LIMIT 300',
+    const found = await this.ctx.db.slow<{ id: string }>(
       `WITH RECURSIVE reach(id) AS (
         SELECT node_id FROM shares WHERE user_id=?1
-        UNION SELECT c.id FROM nodes c JOIN reach ON c.parent_id=reach.id)`,
-    ).map((r) => this.dto(r, this.roleOf(user.id, r)!));
+        UNION SELECT c.id FROM nodes c JOIN reach ON c.parent_id=reach.id)
+       SELECT n.id FROM nodes n WHERE ${where} ORDER BY n.type DESC, n.updated_at DESC LIMIT 300`,
+      user.id,
+      ...like,
+    );
+    return this.select(
+      user.id,
+      'n.trashed_at IS NULL AND n.id IN (SELECT value FROM json_each(?2))',
+      [JSON.stringify(found.map((r) => r.id))],
+      'ORDER BY n.type DESC, n.updated_at DESC',
+    ).flatMap((r) => {
+      // Sharing may have ended while the search was running.
+      const role = this.roleOf(user.id, r);
+      return role ? [this.dto(r, role)] : [];
+    });
   }
 
-  stats(id: string) {
-    return this.ctx.db.get<{ files: number; folders: number; bytes: number }>(
+  async stats(id: string) {
+    const [sums] = await this.ctx.db.slow<{ files: number; folders: number; bytes: number }>(
       // Reads each item once and looks for nothing inside files, since a folder may hold millions of them.
       `WITH RECURSIVE sub(id, type, size) AS (
          SELECT id, '', 0 FROM nodes WHERE id=?1
          UNION ALL SELECT n.id, n.type, n.size FROM nodes n JOIN sub ON n.parent_id=sub.id AND sub.type<>'file' WHERE n.trashed_at IS NULL)
        SELECT COALESCE(SUM(type='file'),0) files, COALESCE(SUM(type='folder'),0) folders, COALESCE(SUM(size),0) bytes FROM sub`,
       id,
-    )!;
+    );
+    return sums;
   }
 
   // ---- quota ----
@@ -253,9 +264,10 @@ export class Nodes {
   /** Copies share one blob and are counted once. Files on their way to Telegram already count as Telegram. */
   usage(userId: string): { local: number; telegram: number } {
     const rows = this.ctx.db.all<{ kind: 'local' | 'telegram'; bytes: number }>(
+      // CROSS JOIN makes SQLite start from the versions instead of everything the user owns.
       `SELECT COALESCE(target,storage) kind, SUM(size) bytes FROM blobs WHERE id IN (
          SELECT blob_id FROM nodes WHERE owner_id=?1 AND blob_id IS NOT NULL
-         UNION SELECT v.blob_id FROM versions v JOIN nodes n ON n.id=v.node_id WHERE n.owner_id=?1)
+         UNION SELECT v.blob_id FROM versions v CROSS JOIN nodes n ON n.id=v.node_id WHERE n.owner_id=?1)
        GROUP BY kind`,
       userId,
     );

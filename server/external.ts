@@ -823,7 +823,8 @@ export class External {
    */
   async drives(user: User, patience = 2000) {
     const rows = this.ctx.db.all<{ id: string; node_id: string; name: string }>(
-      'SELECT m.id, m.node_id, n.name FROM mounts m JOIN nodes n ON n.id=m.node_id WHERE n.owner_id=? AND n.trashed_at IS NULL ORDER BY m.created_at',
+      // CROSS JOIN makes SQLite start from the few mounts instead of everything the user owns.
+      'SELECT m.id, m.node_id, n.name FROM mounts m CROSS JOIN nodes n ON n.id=m.node_id WHERE n.owner_id=? AND n.trashed_at IS NULL ORDER BY m.created_at',
       user.id,
     );
     if (!rows.length) return [];
