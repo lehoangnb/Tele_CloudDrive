@@ -151,7 +151,7 @@ export class Nodes {
       external: !!r.mount_id,
       mount: !!r.is_mount,
       target: r.target,
-      progress: r.target === 'telegram' && r.size ? (r.sent ?? 0) / r.size : null,
+      progress: r.target === 'telegram' && r.size ? this.ctx.worker.sent(r.blob_id!, r.sent ?? 0) / r.size : null,
       transferError: r.last_error,
       thumb: r.thumb ?? (r.has_thumb ? r.blob_id : null),
       createdAt: r.created_at,

@@ -12,8 +12,14 @@ await esbuild({
   platform: 'node',
   target: 'node22',
   format: 'cjs',
-  define: { 'process.env.APP_VERSION': JSON.stringify(version) },
+  define: {
+    'process.env.APP_VERSION': JSON.stringify(version),
+    'process.env.MTCUTE_WASM': JSON.stringify(readFileSync('node_modules/@mtcute/wasm/mtcute.wasm', 'base64')),
+    'process.env.MTCUTE_WASM_SIMD': JSON.stringify(readFileSync('node_modules/@mtcute/wasm/mtcute-simd.wasm', 'base64')),
+  },
   // Optional native speed-ups of the SSH library, which does without them.
   external: ['*.node', 'cpu-features'],
+  // Only used when running from source.
+  logOverride: { 'empty-import-meta': 'silent' },
   logLevel: 'info',
 });

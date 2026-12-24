@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 /** Minimal in-memory Bot API with the limits that matter: 50 MB up, 20 MB down, 429s on demand. */
 export async function startFakeTelegram(port = 0) {
-  const files = new Map<string, { data: Buffer; name: string; message: number }>();
+  const files = new Map<string, { data: Buffer; name: string; message: number; mime?: string }>();
   const state = { files, rateLimitNext: 0, failNext: 0, sends: 0, delayMs: 0 };
   let next = 1;
   const server = createServer(async (req, res) => {
@@ -58,6 +58,11 @@ export async function startFakeTelegram(port = 0) {
   return {
     ...state,
     state,
+    /** Adds a message that did not come through the Bot API. */
+    post(data: Buffer, name: string, mime: string) {
+      files.set(`file${next}`, { data, name, message: next, mime });
+      return next++;
+    },
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: () => new Promise((r) => (server.closeAllConnections(), server.close(r))),
   };

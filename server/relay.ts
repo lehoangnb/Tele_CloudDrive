@@ -2,7 +2,9 @@ import type { CipherGCM } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { Ctx } from './context.ts';
 import { ApiError, badRequest, notFound } from './errors.ts';
-import { newSeal, pieceName, TelegramError, toApiError } from './telegram.ts';
+import { Sealer, storedSize } from './segments.ts';
+import { newSeal, pieceName, TelegramError, toApiError, type BigSend } from './telegram.ts';
+import { mimeOf } from './send.ts';
 import { now } from './util.ts';
 
 export interface RelayUpload {
@@ -13,13 +15,11 @@ export interface RelayUpload {
   encrypt: number | null;
 }
 
-interface Piece {
-  buf: Buffer;
-  size: number;
-  filled: number;
-  key: Buffer | null;
-  cipher: CipherGCM | null;
-}
+/** Either collected in memory and sent at once over the Bot API, or passed on as it arrives over MTProto. */
+type Piece = { size: number; filled: number; key: Buffer | null } & (
+  | { big: false; buf: Buffer; cipher: CipherGCM | null }
+  | { big: true; out: BigSend; sealer: Sealer | null; chatId: string }
+);
 
 interface Flow {
   /** Where the piece being filled starts; everything before it was handed to Telegram. */
@@ -31,10 +31,12 @@ interface Flow {
   idle?: NodeJS.Timeout;
 }
 
-/** Pieces held in memory at once, across all uploads. Each takes about 19 MB, twice that while it is being sent. */
+/** Pieces held in memory at once, across all uploads. Large ones over MTProto do not count, needing only a few MB. Each takes about 19 MB, twice that while it is being sent. */
 const PIECES = 4;
 /** A browser that sends nothing for this long loses its place in memory and resumes from the last confirmed piece. */
 const PATIENCE = 60_000;
+/** A large piece has to start over when its place is lost, and hardly takes any memory while it waits. */
+const BIG_PATIENCE = 15 * 60_000;
 
 /**
  * Passes large uploads on to Telegram without storing them on the server disk. While one piece is being sent the next
@@ -79,7 +81,8 @@ export class Relay {
           this.alive(u.id, f);
           const p = f.piece ?? (await this.newPiece(u, f));
           const part = chunk.subarray(at, at + p.size - p.filled);
-          (p.cipher ? p.cipher.update(part) : part).copy(p.buf, p.filled);
+          if (p.big) await this.pass(u, f, p, part);
+          else (p.cipher ? p.cipher.update(part) : part).copy(p.buf, p.filled);
           p.filled += part.length;
           at += part.length;
           if (p.filled === p.size) {
@@ -97,6 +100,18 @@ export class Relay {
     }
   }
 
+  private async pass(u: RelayUpload, f: Flow, p: Piece & { big: true }, part: Buffer) {
+    try {
+      await p.out.write(p.sealer ? p.sealer.push(part) : part);
+    } catch (e) {
+      this.alive(u.id, f);
+      this.ctx.log.warn({ upload: u.id, error: (e as Error).message }, 'could not pass an upload on to Telegram');
+      this.close(u.id);
+      throw explain(e);
+    }
+    this.alive(u.id, f);
+  }
+
   /** Waits until Telegram has everything handed to it so far. */
   async flush(id: string) {
     await this.flows.get(id)?.sending;
@@ -111,7 +126,8 @@ export class Relay {
     this.flows.delete(id);
     f.closed = true;
     clearTimeout(f.idle);
-    if (f.piece) this.release();
+    if (f.piece?.big) f.piece.out.abort();
+    else if (f.piece) this.release();
     f.piece = null;
   }
 
@@ -139,11 +155,13 @@ export class Relay {
   private watch(id: string, f: Flow) {
     if (f.closed) return;
     clearTimeout(f.idle);
-    f.idle = setTimeout(() => (f.sending ? this.watch(id, f) : this.close(id)), PATIENCE);
+    f.idle = setTimeout(() => (f.sending ? this.watch(id, f) : this.close(id)), f.piece?.big ? BIG_PATIENCE : PATIENCE);
     f.idle.unref();
   }
 
   private async newPiece(u: RelayUpload, f: Flow): Promise<Piece> {
+    const big = this.ctx.storage.bigPiece(u.size - f.start, !!u.encrypt);
+    if (big) return this.newBigPiece(u, f, big);
     if (this.free > 0) this.free--;
     else await new Promise<void>((resolve) => this.waiting.push(resolve));
     if (f.closed) {
@@ -152,7 +170,27 @@ export class Relay {
     }
     const size = Math.min(this.ctx.config.tgChunk, u.size - f.start);
     const seal = u.encrypt ? newSeal() : null;
-    f.piece = { buf: Buffer.allocUnsafe(size + (seal ? 16 : 0)), size, filled: 0, key: seal?.key ?? null, cipher: seal?.cipher ?? null };
+    f.piece = { big: false, buf: Buffer.allocUnsafe(size + (seal ? 16 : 0)), size, filled: 0, key: seal?.key ?? null, cipher: seal?.cipher ?? null };
+    return f.piece;
+  }
+
+  private async newBigPiece(u: RelayUpload, f: Flow, size: number): Promise<Piece> {
+    const { settings, telegram } = this.ctx;
+    const sealer = u.encrypt ? new Sealer(size) : null;
+    const name = pieceName(u, f.idx, size === u.size, !!sealer);
+    const chatId = settings.get('tg_chat_id');
+    let out: BigSend;
+    try {
+      out = await telegram.sendBig(chatId, storedSize(size, !!sealer), name, sealer ? 'application/octet-stream' : mimeOf(name));
+    } catch (e) {
+      this.alive(u.id, f);
+      throw explain(e);
+    }
+    if (f.closed) {
+      out.abort();
+      this.alive(u.id, f);
+    }
+    f.piece = { big: true, size, filled: 0, key: sealer?.key ?? null, out, sealer, chatId };
     return f.piece;
   }
 
@@ -176,7 +214,7 @@ export class Relay {
         this.failures.set(u.id, explain(e));
       })
       .finally(() => {
-        this.release();
+        if (!p.big) this.release();
         this.sends.delete(job);
         if (f.sending === job) f.sending = null;
       });
@@ -185,13 +223,18 @@ export class Relay {
   }
 
   private async deliver(u: RelayUpload, idx: number, offset: number, p: Piece) {
-    const { config, db, settings, telegram, worker } = this.ctx;
-    if (p.cipher) {
-      p.cipher.final();
-      p.cipher.getAuthTag().copy(p.buf, p.size);
+    const { db, settings, telegram, worker } = this.ctx;
+    const chatId = p.big ? p.chatId : settings.get('tg_chat_id');
+    let sent: { messageId: number; fileId: string };
+    if (p.big) {
+      sent = { messageId: await p.out.end(), fileId: '' };
+    } else {
+      if (p.cipher) {
+        p.cipher.final();
+        p.cipher.getAuthTag().copy(p.buf, p.size);
+      }
+      sent = await telegram.send(p.buf, pieceName(u, idx, p.size === u.size, !!p.key));
     }
-    const chatId = settings.get('tg_chat_id');
-    const sent = await telegram.send(p.buf, pieceName(u, idx, Math.ceil(u.size / config.tgChunk), !!p.key));
     const accepted = db.tx(() => {
       const { n } = db.get<{ n: number }>('SELECT COUNT(*) n FROM upload_chunks WHERE upload_id=?', u.id)!;
       if (n === idx && db.run('UPDATE uploads SET received=?, updated_at=? WHERE id=?', offset + p.size, now(), u.id)) {

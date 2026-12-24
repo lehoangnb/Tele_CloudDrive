@@ -26,7 +26,7 @@ Files live on the server's disk, or are encrypted and stored on Telegram.
 
 ## Highlights
 
-- **Telegram as a second disk.** Files are split into 19 MB pieces and sent to a private channel through your own bot. Large files pass straight through without touching the server's disk, so they can be bigger than the disk itself.
+- **Telegram as a second disk.** Files are split into 19 MB pieces and sent to a private channel through your own bot, or sent whole up to 2000 MB with MTProto turned on. Large files pass straight through without touching the server's disk, so they can be bigger than the disk itself.
 - **Encryption is your choice.** AES-256-GCM is the default, with keys kept only on your server. To open files right inside Telegram, choose *Do not encrypt* when uploading.
 - **Use folders you already have** on a NAS or another machine over SSH or Samba. Files stay in place with their owner and permissions.
 - **Word, Excel and PowerPoint previews in the browser**, without sending files to Google, Microsoft or anyone else.
@@ -164,7 +164,8 @@ Go to **Administration → Telegram** and follow the three steps. Files are stor
 
 - Files over 19 MB pass straight through to Telegram without touching the server disk, so they may be larger than the disk itself. They upload at the speed Telegram accepts them, and the page has to stay open until they finish. Smaller files go to the server first and move in the background.
 - Pieces on their way are held in memory, at most four at a time for all uploads together. Allow about 400 MB of spare RAM for several large uploads at once.
-- To open files inside Telegram, choose *Do not encrypt* when asked during an upload. The question only appears when saving to Telegram, with the default set under **Administration → Telegram** first. Files up to 19 MB keep their name and open in the channel; larger ones are split into `.part001`, `.part002`… and must be joined first. New versions of a file keep that file's choice. Files already sent do not change, and anyone in the channel can read them.
+- Optionally, files up to 2000 MB go out as one message: choose *Whole, up to 2000 MB* and enter the `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org). The bot then sends and reads files over 19 MB via MTProto, and only even larger ones are split. Small files still use the Bot API. You can switch either way at any time and existing files stay readable, but keep `api_id` and `api_hash` while files sent this way remain. An interrupted piece starts over, which can mean up to 2000 MB. The environment variables are `TELEGRAM_MTPROTO=1`, `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`.
+- To open files inside Telegram, choose *Do not encrypt* when asked during an upload. The question only appears when saving to Telegram, with the default set under **Administration → Telegram** first. Files up to 19 MB keep their name and open in the channel; larger ones, unless sent whole, are split into `.part001`, `.part002`… and must be joined first. New versions of a file keep that file's choice. Files already sent do not change, and anyone in the channel can read them.
 - If the server cannot reach Telegram, set an `http://` or `socks5://` proxy, or your own Bot API address, under *Network*.
 - Telegram limits messages per minute, so very large files take a while. Transfers resume on their own after errors and restarts.
 - Files can only be read by the bot that sent them. Regenerating that bot's token is fine; switching bots is not.

@@ -67,8 +67,8 @@ const S = {
   saveTo: ['Lưu tệp mới vào', 'Save new files to'],
   encryptTitle: ['Tải {n} tệp lên Telegram', 'Upload to Telegram: {n} file(s)'],
   encryptText: [
-    'Không mã hoá thì mở được tệp ngay trong Telegram, nhưng ai vào được kênh cũng đọc được. Tệp trên 19 MB bị chia phần.',
-    'Without encryption, files open right inside Telegram, but anyone in the channel can read them. Files over 19 MB are split.',
+    'Không mã hoá thì mở được tệp ngay trong Telegram, nhưng ai vào được kênh cũng đọc được. Tệp lớn có thể bị chia phần.',
+    'Without encryption, files open right inside Telegram, but anyone in the channel can read them. Large files may be split.',
   ],
   encryptYes: ['Mã hoá', 'Encrypt'],
   encryptNo: ['Không mã hoá', 'Do not encrypt'],
@@ -340,8 +340,8 @@ const S = {
   tgConnected: ['Đã kết nối', 'Connected'],
   tgNotConnected: ['Chưa kết nối', 'Not connected'],
   tgIntro: [
-    'Tệp được chia nhỏ 19 MB rồi gửi vào một kênh riêng qua bot của bạn. Không giới hạn dung lượng tệp.',
-    'Files are split into 19 MB pieces and sent to a private channel through your own bot. There is no file size limit.',
+    'Tệp được gửi vào một kênh riêng qua bot của bạn, chia thành nhiều phần khi cần. Không giới hạn dung lượng tệp.',
+    'Files are sent to a private channel through your own bot, in pieces where needed. There is no file size limit.',
   ],
   tgStep1: ['Nhắn @BotFather trên Telegram, gửi /newbot và dán token nhận được vào đây.', 'Message @BotFather on Telegram, send /newbot, and paste the token you get here.'],
   tgStep2: [
@@ -360,9 +360,21 @@ const S = {
   tgApiBase: ['Địa chỉ Bot API', 'Bot API address'],
   tgEncrypt: ['Mã hoá tệp trước khi gửi (mặc định)', 'Encrypt files before sending (default)'],
   tgEncryptHint: [
-    'Khoá nằm trong cơ sở dữ liệu của máy chủ này. Tắt đi nếu muốn mở tệp trực tiếp trong Telegram: tệp đến 19 MB mở được ngay, tệp lớn hơn bị chia phần nên phải ghép lại. Chỉ áp dụng cho tệp gửi từ lúc đó, và ai vào được kênh đều đọc được. Mỗi người có thể chọn khác đi khi tải lên.',
-    'Keys live in this server’s database. Turn off to open files directly inside Telegram: files up to 19 MB open right away, larger ones are split and must be joined first. Applies to files sent from then on, and anyone in the channel can read them. Everyone can choose differently when uploading.',
+    'Khoá nằm trong cơ sở dữ liệu của máy chủ này. Tắt đi nếu muốn mở tệp trực tiếp trong Telegram: tệp gửi trong một tin nhắn mở được ngay, tệp bị chia phần thì phải ghép lại. Chỉ áp dụng cho tệp gửi từ lúc đó, và ai vào được kênh đều đọc được. Mỗi người có thể chọn khác đi khi tải lên.',
+    'Keys live in this server’s database. Turn off to open files directly inside Telegram: files sent as one message open right away, split ones must be joined first. Applies to files sent from then on, and anyone in the channel can read them. Everyone can choose differently when uploading.',
   ],
+  tgLarge: ['Cách gửi tệp lớn hơn 19 MB', 'How to send files over 19 MB'],
+  tgLargeBot: ['Chia phần 19 MB', 'Split into 19 MB'],
+  tgLargeMtproto: ['Nguyên tệp đến 2000 MB', 'Whole, up to 2000 MB'],
+  tgLargeBotHint: [
+    'Dùng Bot API, không cần thiết lập thêm. Tệp đã gửi nguyên trước đây vẫn mở được.',
+    'Uses the Bot API and needs no further setup. Files sent whole earlier stay readable.',
+  ],
+  tgLargeMtprotoHint: [
+    'Bot kết nối bằng MTProto. Lấy api_id và api_hash tại my.telegram.org, mục API development tools. Đổi lại lúc nào cũng được, chỉ áp dụng cho tệp gửi từ lúc đó.',
+    'The bot connects over MTProto. Get api_id and api_hash at my.telegram.org under API development tools. You can switch back at any time; it applies to files sent from then on.',
+  ],
+  tgHashKeep: ['Đã lưu. Nhập để đổi', 'Saved. Type to change'],
   tgSave: ['Kiểm tra và lưu', 'Test and save'],
   tgTesting: ['Đang gửi thử một tệp…', 'Sending a test file…'],
   tgOk: ['Đã kết nối @{bot} với “{chat}”', 'Connected @{bot} to “{chat}”'],
@@ -499,6 +511,8 @@ const S = {
   err_telegram_bad_token: ['Token không đúng dạng 123456:ABC…', 'The token should look like 123456:ABC…'],
   err_telegram_bad_url: ['Địa chỉ Bot API phải bắt đầu bằng http:// hoặc https://', 'The Bot API address must start with http:// or https://'],
   err_telegram_bad_proxy: ['Proxy phải bắt đầu bằng http://, https:// hoặc socks5://', 'The proxy must start with http://, https:// or socks5://'],
+  err_telegram_bad_api: ['api_id phải là số và api_hash gồm 32 ký tự 0-9, a-f.', 'api_id must be a number and api_hash 32 characters of 0-9 and a-f.'],
+  err_telegram_api_in_use: ['Vẫn còn tệp gửi qua MTProto, cần api_id và api_hash để đọc.', 'Files sent over MTProto still need api_id and api_hash to be read.'],
   err_telegram_no_chat: ['Hãy nhập ID kênh.', 'Enter the channel ID.'],
   err_telegram_other_bot: [
     'Các tệp hiện có thuộc về bot cũ và bot khác không đọc được. Hãy chuyển chúng về máy chủ trước.',

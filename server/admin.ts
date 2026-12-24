@@ -25,12 +25,12 @@ export function registerAdmin(parent: FastifyInstance, ctx: Ctx) {
         local: pick('local'),
         telegram: pick('telegram'),
         users: auth.userCount(),
-        transfers: db.all(
+        transfers: db.all<{ id: string; sent: number }>(
           `SELECT b.id, b.size, b.target, b.last_error error, b.attempts,
              (SELECT COALESCE(SUM(size),0) FROM blob_chunks WHERE blob_id=b.id) sent,
              (SELECT u.name FROM nodes n JOIN users u ON u.id=n.owner_id WHERE n.blob_id=b.id LIMIT 1) ownerName
            FROM blobs b WHERE b.target IS NOT NULL ORDER BY b.created_at LIMIT 50`,
-        ),
+        ).map((x) => ({ ...x, sent: worker.sent(x.id, x.sent) })),
         waiting: db.get<{ n: number }>('SELECT COUNT(*) n FROM blobs WHERE target IS NOT NULL')!.n,
       };
     });
@@ -181,6 +181,9 @@ export function registerAdmin(parent: FastifyInstance, ctx: Ctx) {
         apiBase: settings.get('tg_api_base'),
         proxy: settings.get('tg_proxy'),
         encrypt: settings.bool('tg_encrypt'),
+        mtproto: telegram.mtproto,
+        apiId: settings.get('tg_api_id'),
+        hasApiHash: !!settings.get('tg_api_hash'),
         files: db.get<{ n: number }>('SELECT COUNT(DISTINCT blob_id) n FROM blob_chunks')!.n,
       },
     });
@@ -215,6 +218,9 @@ export function registerAdmin(parent: FastifyInstance, ctx: Ctx) {
         chatId: str(b, 'chatId', 100).trim(),
         apiBase: str(b, 'apiBase', 300).trim().replace(/\/+$/, '') || 'https://api.telegram.org',
         proxy: str(b, 'proxy', 300).trim(),
+        mtproto: typeof b.mtproto === 'boolean' ? b.mtproto : settings.bool('tg_mtproto'),
+        apiId: (b.apiId === undefined ? settings.get('tg_api_id') : str(b, 'apiId', 20)).trim(),
+        apiHash: (b.apiHash ? str(b, 'apiHash', 100) : settings.get('tg_api_hash')).trim(),
       };
       if (!/^\d+:[\w-]{20,}$/.test(o.token)) throw badRequest('telegram_bad_token');
       if (!/^https?:\/\/[^\s]+$/.test(o.apiBase)) throw badRequest('telegram_bad_url');
@@ -228,6 +234,13 @@ export function registerAdmin(parent: FastifyInstance, ctx: Ctx) {
     api.put('/api/admin/telegram', async (req) => {
       const o = tgOptions(req.body);
       if (!o.chatId) throw badRequest('telegram_no_chat');
+      if (!o.apiId) o.apiHash = '';
+      if (o.apiId || o.mtproto) {
+        if (!/^[1-9]\d{0,9}$/.test(o.apiId) || !/^[0-9a-f]{32}$/i.test(o.apiHash)) throw badRequest('telegram_bad_api');
+      } else if (db.get("SELECT 1 FROM blob_chunks WHERE file_id='' UNION ALL SELECT 1 FROM upload_chunks WHERE file_id='' LIMIT 1")) {
+        // Only this connection can read what was sent through it.
+        throw conflict('telegram_api_in_use');
+      }
       const stored = db.get('SELECT 1 FROM blob_chunks LIMIT 1');
       if (stored && settings.get('tg_token') && o.token.split(':')[0] !== settings.get('tg_token').split(':')[0]) {
         // Telegram file ids only work for the bot that created them.
@@ -241,6 +254,9 @@ export function registerAdmin(parent: FastifyInstance, ctx: Ctx) {
         settings.set('tg_chat_id', o.chatId);
         settings.set('tg_api_base', o.apiBase);
         settings.set('tg_proxy', o.proxy);
+        settings.set('tg_mtproto', o.mtproto ? '1' : '0');
+        settings.set('tg_api_id', o.apiId);
+        settings.set('tg_api_hash', o.apiHash);
         settings.set('tg_encrypt', asBody(req.body).encrypt === false ? '0' : '1');
         db.run('UPDATE blobs SET next_attempt_at=0 WHERE target IS NOT NULL AND next_attempt_at>?', now());
       });
@@ -253,6 +269,7 @@ export function registerAdmin(parent: FastifyInstance, ctx: Ctx) {
       db.tx(() => {
         settings.set('tg_token', '');
         settings.set('tg_chat_id', '');
+        for (const key of ['tg_mtproto', 'tg_api_id', 'tg_api_hash', 'tg_session']) settings.set(key, '');
         settings.set('default_storage', 'local');
         db.run("UPDATE blobs SET target=NULL, last_error=NULL WHERE target='telegram'");
         ctx.uploads.dropAll('direct=1');

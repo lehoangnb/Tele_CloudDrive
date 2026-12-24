@@ -190,7 +190,7 @@ if [ -n "$new_install" ]; then
     echo "# 127.0.0.1 when a reverse proxy on this machine serves CloudDrive"
     echo "HOST=${HOST:-0.0.0.0}"
     echo "TRUST_PROXY=${TRUST_PROXY:-0}"
-    for v in ADMIN_USERNAME ADMIN_PASSWORD TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID TELEGRAM_PROXY TELEGRAM_API_BASE; do
+    for v in ADMIN_USERNAME ADMIN_PASSWORD TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID TELEGRAM_PROXY TELEGRAM_API_BASE TELEGRAM_MTPROTO TELEGRAM_API_ID TELEGRAM_API_HASH; do
       [ -z "${!v:-}" ] || echo "$v=$(quote "${!v}")"
     done
   } > "$ENV_FILE"

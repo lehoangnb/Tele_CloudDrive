@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { buildApp } from '../server/app.ts';
 import { loadConfig, type Config } from '../server/config.ts';
+import { fakeMtproto } from './fake-mtproto.ts';
 import { startFakeTelegram } from './fake-telegram.ts';
 
 export const TOKEN = '12345:abcdefghijklmnopqrstuvwxyz';
@@ -11,6 +12,7 @@ export const TOKEN = '12345:abcdefghijklmnopqrstuvwxyz';
 export async function setup(overrides: Partial<Config> = {}) {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'clouddrive-test-'));
   const tg = await startFakeTelegram();
+  const mt = fakeMtproto(tg);
   const config: Config = {
     ...loadConfig({}),
     dataDir,
@@ -18,10 +20,12 @@ export async function setup(overrides: Partial<Config> = {}) {
     logLevel: 'silent',
     uploadChunk: 1000,
     tgChunk: 700,
+    tgSegments: 3,
     admin: { username: 'admin', password: 'password123' },
     ...overrides,
   };
   let { app, ctx } = await buildApp(config);
+  ctx.telegram.connect = mt.connect;
   await app.ready();
 
   class Client {
@@ -67,6 +71,7 @@ export async function setup(overrides: Partial<Config> = {}) {
   const admin = await new Client().login();
   return {
     tg,
+    mt: mt.state,
     config,
     admin,
     get ctx() {
@@ -89,6 +94,7 @@ export async function setup(overrides: Partial<Config> = {}) {
     async restart() {
       await app.close();
       ({ app, ctx } = await buildApp(config));
+      ctx.telegram.connect = mt.connect;
       await app.ready();
     },
     async close() {

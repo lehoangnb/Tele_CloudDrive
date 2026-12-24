@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { Ctx } from './context.ts';
 import { ApiError } from './errors.ts';
+import { openSegments, SEGMENT, segmentData, storedSize } from './segments.ts';
 import { unseal, type ChunkRow } from './telegram.ts';
 import { now } from './util.ts';
 
@@ -19,6 +20,19 @@ export interface BlobRow {
   encrypt: number | null;
   created_at: number;
 }
+
+/** What is fetched from Telegram and cached in one go: a whole small piece, or a slice of a large one. */
+interface Block {
+  chunk: ChunkRow;
+  /** Number of the slice within a large piece. */
+  n: number;
+  name: string;
+  offset: number;
+  size: number;
+}
+
+/** Segments per slice. Small enough for playback to start and jump quickly. */
+const SLICE = 4;
 
 export class Storage {
   private ctx: Ctx;
@@ -63,6 +77,13 @@ export class Storage {
     return sent ? !!sent.sealed : this.ctx.settings.bool('tg_encrypt');
   }
 
+  /** Size of the next piece if it should go out over MTProto, or 0 if the Bot API takes it. */
+  bigPiece(left: number, encrypted: boolean): number {
+    const { config, telegram } = this.ctx;
+    // Whatever the Bot API can handle stays readable without the MTProto connection.
+    return left > config.tgChunk && telegram.mtproto ? Math.min(left, config.tgSegments * segmentData(encrypted)) : 0;
+  }
+
   async disk(): Promise<{ total: number; free: number }> {
     const s = await statfs(this.ctx.config.dataDir);
     return { total: s.blocks * s.bsize, free: s.bavail * s.bsize };
@@ -91,16 +112,28 @@ export class Storage {
       });
       return s;
     }
-    const chunks = this.chunks(blob.id).filter((c) => c.offset <= end && c.offset + c.size > start);
-    await this.chunkFile(chunks[0]);
-    return Readable.from(this.streamChunks(chunks, start, end), { objectMode: false });
+    const blocks = this.blocks(blob.id).filter((b) => b.offset <= end && b.offset + b.size > start);
+    await this.blockFile(blocks[0]);
+    return Readable.from(this.streamBlocks(blocks, start, end), { objectMode: false });
   }
 
-  private async *streamChunks(chunks: ChunkRow[], start: number, end: number) {
-    for (let i = 0; i < chunks.length; i++) {
-      const c = chunks[i];
-      const file = await this.chunkFile(c);
-      if (chunks[i + 1]) this.chunkFile(chunks[i + 1]).catch(() => {});
+  /** Everything a blob on Telegram consists of, in order. */
+  blocks(blobId: string): Block[] {
+    return this.chunks(blobId).flatMap((chunk) => {
+      const name = `${chunk.blob_id}.${chunk.idx}`;
+      if (chunk.file_id) return [{ chunk, n: 0, name, offset: chunk.offset, size: chunk.size }];
+      const step = SLICE * segmentData(!!chunk.key);
+      return Array.from({ length: Math.ceil(chunk.size / step) }, (_, n) => ({
+        chunk, n, name: `${name}.${n}`, offset: chunk.offset + n * step, size: Math.min(step, chunk.size - n * step),
+      }));
+    });
+  }
+
+  private async *streamBlocks(blocks: Block[], start: number, end: number) {
+    for (let i = 0; i < blocks.length; i++) {
+      const c = blocks[i];
+      const file = await this.blockFile(c);
+      for (const next of blocks.slice(i + 1, i + (c.chunk.file_id ? 2 : 3))) this.blockFile(next).catch(() => {});
       yield* createReadStream(file, {
         start: Math.max(0, start - c.offset),
         end: Math.min(c.size - 1, end - c.offset),
@@ -109,16 +142,23 @@ export class Storage {
     }
   }
 
-  async fetchChunk(c: ChunkRow): Promise<Buffer> {
-    const body = await this.ctx.telegram.download(c.file_id);
-    const data = c.key ? unseal(body, c.key) : body;
-    if (data.length !== c.size) throw new Error(`Chunk ${c.blob_id}.${c.idx} has the wrong size`);
+  async fetchBlock(b: Block): Promise<Buffer> {
+    const { chunk: c, n } = b;
+    let data: Buffer;
+    if (c.file_id) {
+      const body = await this.ctx.telegram.download(c.file_id);
+      data = c.key ? unseal(body, c.key) : body;
+    } else {
+      const body = await this.ctx.telegram.readBig(c.chat_id, c.message_id, n * SLICE * SEGMENT, storedSize(b.size, !!c.key));
+      data = c.key ? openSegments(body, c.key, n * SLICE) : body;
+    }
+    if (data.length !== b.size) throw new Error(`Chunk ${b.name} has the wrong size`);
     return data;
   }
 
-  /** Path of a decrypted chunk on disk, downloading it once even under concurrent reads. */
-  private async chunkFile(c: ChunkRow): Promise<string> {
-    const name = `${c.blob_id}.${c.idx}`;
+  /** Path of a decrypted block on disk, downloading it once even under concurrent reads. */
+  private async blockFile(b: Block): Promise<string> {
+    const { name } = b;
     const file = path.join(this.dir('cache'), name);
     const hit = this.cache.get(name);
     if (hit) {
@@ -128,7 +168,7 @@ export class Storage {
     let job = this.loading.get(name);
     if (!job) {
       job = (async () => {
-        const data = await this.fetchChunk(c);
+        const data = await this.fetchBlock(b);
         const tmp = this.tmpPath(`cache-${name}`);
         await writeFile(tmp, data);
         await rename(tmp, file);
@@ -168,8 +208,8 @@ export class Storage {
       now() + delayMs,
       blobId,
     );
-    const n = db.run('DELETE FROM blob_chunks WHERE blob_id=?', blobId);
-    for (let i = 0; i < n; i++) void this.dropCached(`${blobId}.${i}`);
+    db.run('DELETE FROM blob_chunks WHERE blob_id=?', blobId);
+    for (const name of this.cache.keys()) if (name.startsWith(`${blobId}.`)) void this.dropCached(name);
   }
 
   /** Deletes blobs that no file or version refers to any more. */

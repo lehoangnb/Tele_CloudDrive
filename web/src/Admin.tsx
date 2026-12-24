@@ -181,7 +181,7 @@ interface SettingsData {
   maxVersions: number;
   defaultQuota: number;
   defaultStorage: StorageKind;
-  telegram: { ready: boolean; botId: string; chatId: string; apiBase: string; proxy: string; encrypt: boolean; files: number };
+  telegram: { ready: boolean; botId: string; chatId: string; apiBase: string; proxy: string; encrypt: boolean; mtproto: boolean; apiId: string; hasApiHash: boolean; files: number };
 }
 
 const useSettings = () => useQuery({ queryKey: ['admin-settings'], queryFn: () => api<SettingsData>('GET', '/api/admin/settings'), refetchOnWindowFocus: false });
@@ -232,15 +232,15 @@ function TelegramTab() {
 }
 
 function TelegramForm({ tg }: { tg: SettingsData['telegram'] }) {
-  const [f, setF] = useState({ token: '', chatId: tg.chatId, apiBase: tg.apiBase, proxy: tg.proxy, encrypt: tg.encrypt });
+  const [f, setF] = useState({ token: '', chatId: tg.chatId, apiBase: tg.apiBase, proxy: tg.proxy, encrypt: tg.encrypt, mtproto: tg.mtproto, apiId: tg.apiId, apiHash: '' });
   const [state, setState] = useState<{ busy?: boolean; error?: string; ok?: string; warn?: string }>({});
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
   const save = async () => {
     setState({ busy: true });
     try {
-      const r = await api<{ bot: string; chat: string; canDelete: boolean }>('PUT', '/api/admin/telegram', f);
+      const r = await api<{ bot: string; chat: string; canDelete: boolean }>('PUT', '/api/admin/telegram', f.mtproto ? f : { ...f, apiId: tg.apiId, apiHash: '' });
       setState({ ok: t('tgOk', { bot: r.bot, chat: r.chat }), warn: r.canDelete ? undefined : t('tgNoDelete') });
-      set({ token: '' });
+      set({ token: '', apiHash: '' });
       await refresh();
     } catch (e) {
       setState({ error: errorText(e) });
@@ -275,6 +275,16 @@ function TelegramForm({ tg }: { tg: SettingsData['telegram'] }) {
           </div>
         </li>
       </ol>
+      <div className="field"><span className="field-label">{t('tgLarge')}</span>
+        <Segments<'bot' | 'mtproto'> label={t('tgLarge')} value={f.mtproto ? 'mtproto' : 'bot'} onChange={(v) => set({ mtproto: v === 'mtproto' })} options={[{ id: 'bot', label: t('tgLargeBot') }, { id: 'mtproto', label: t('tgLargeMtproto') }]} />
+        <span className="field-hint">{t(f.mtproto ? 'tgLargeMtprotoHint' : 'tgLargeBotHint')}</span>
+      </div>
+      {f.mtproto && (
+        <div className="field-pair">
+          <Field label="api_id"><input value={f.apiId} inputMode="numeric" pattern="[0-9]+" required placeholder="1234567" onChange={(e) => set({ apiId: e.target.value })} /></Field>
+          <Field label="api_hash"><input type="password" autoComplete="off" value={f.apiHash} required={!tg.hasApiHash} placeholder={tg.hasApiHash ? t('tgHashKeep') : ''} onChange={(e) => set({ apiHash: e.target.value })} /></Field>
+        </div>
+      )}
       <Check label={t('tgEncrypt')} hint={t('tgEncryptHint')} checked={f.encrypt} onChange={(encrypt) => set({ encrypt })} />
       <details open={!!f.proxy || f.apiBase !== 'https://api.telegram.org'}>
         <summary>{t('tgNetwork')}</summary>

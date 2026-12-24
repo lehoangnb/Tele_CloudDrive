@@ -1,8 +1,10 @@
-import { open, rename, rm, mkdir } from 'node:fs/promises';
+import { open, rename, rm, mkdir, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import type { Ctx } from './context.ts';
+import { Sealer, SEGMENT, storedSize } from './segments.ts';
 import type { BlobRow } from './storage.ts';
 import { pieceName, seal, TelegramError } from './telegram.ts';
+import { mimeOf } from './send.ts';
 import { now } from './util.ts';
 
 /**
@@ -15,9 +17,16 @@ export class Worker {
   private running: Promise<void> | null = null;
   private again = false;
   private stopped = false;
+  /** What a large piece on its way has already delivered; the database only counts finished pieces. */
+  private partial = { id: '', bytes: 0 };
 
   constructor(ctx: Ctx) {
     this.ctx = ctx;
+  }
+
+  /** Bytes of a blob that have reached Telegram, given what the database counts. */
+  sent(id: string, recorded: number): number {
+    return recorded + (this.partial.id === id ? this.partial.bytes : 0);
   }
 
   start() {
@@ -87,7 +96,6 @@ export class Worker {
     const { db, storage, telegram, config, settings } = this.ctx;
     const encrypt = storage.encrypted(blob);
     const name = db.get<{ name: string }>('SELECT name FROM nodes WHERE blob_id=? LIMIT 1', blob.id)?.name ?? blob.id;
-    const total = Math.ceil(blob.size / config.tgChunk);
     const file = await open(storage.blobPath(blob.id), 'r');
     try {
       const done = db.get<{ n: number; bytes: number }>(
@@ -97,24 +105,31 @@ export class Worker {
       let { n: idx, bytes: offset } = done;
       while (offset < blob.size) {
         if (!this.wanted(blob.id, 'telegram')) return;
-        const size = Math.min(config.tgChunk, blob.size - offset);
-        const buf = Buffer.allocUnsafe(size);
-        let filled = 0;
-        while (filled < size) {
-          const { bytesRead } = await file.read(buf, filled, size - filled, offset + filled);
-          if (!bytesRead) throw new Error('File on disk is shorter than expected');
-          filled += bytesRead;
-        }
-        const sealed = encrypt ? seal(buf) : null;
+        const big = storage.bigPiece(blob.size - offset, encrypt);
+        const size = big || Math.min(config.tgChunk, blob.size - offset);
         const chatId = settings.get('tg_chat_id');
-        const sent = await telegram.send(sealed?.body ?? buf, pieceName({ id: blob.id, name }, idx, total, encrypt));
+        const title = pieceName({ id: blob.id, name }, idx, size === blob.size, encrypt);
+        let sent: { messageId: number; fileId: string };
+        let key: Buffer | null;
+        if (big) {
+          const sealer = encrypt ? new Sealer(size) : null;
+          const messageId = await this.sendBig(blob, file, offset, size, sealer, chatId, title);
+          if (messageId === null) return;
+          sent = { messageId, fileId: '' };
+          key = sealer?.key ?? null;
+        } else {
+          const buf = await readFully(file, offset, size);
+          const sealed = encrypt ? seal(buf) : null;
+          sent = await telegram.send(sealed?.body ?? buf, title);
+          key = sealed?.key ?? null;
+        }
         const accepted = db.tx(() => {
           // A cancel (even one followed by a new request) drops the earlier chunks, so the count must still match.
           const { n } = db.get<{ n: number }>('SELECT COUNT(*) n FROM blob_chunks WHERE blob_id=?', blob.id)!;
           if (storage.blob(blob.id)?.target === 'telegram' && n === idx) {
             db.run(
               'INSERT INTO blob_chunks(blob_id,idx,offset,size,chat_id,message_id,file_id,key) VALUES(?,?,?,?,?,?,?,?)',
-              blob.id, idx, offset, size, chatId, sent.messageId, sent.fileId, sealed?.key ?? null,
+              blob.id, idx, offset, size, chatId, sent.messageId, sent.fileId, key,
             );
             return true;
           }
@@ -136,16 +151,38 @@ export class Worker {
     if (finished) await rm(storage.blobPath(blob.id), { force: true });
   }
 
+  /** Streams one large piece from disk. Resolves with null if the transfer was called off meanwhile. */
+  private async sendBig(blob: BlobRow, file: FileHandle, offset: number, size: number, sealer: Sealer | null, chatId: string, name: string) {
+    const out = await this.ctx.telegram.sendBig(chatId, storedSize(size, !!sealer), name, sealer ? 'application/octet-stream' : mimeOf(name));
+    try {
+      for (let at = 0; at < size; at += SEGMENT) {
+        if (!this.wanted(blob.id, 'telegram')) {
+          out.abort();
+          return null;
+        }
+        const data = await readFully(file, offset + at, Math.min(SEGMENT, size - at));
+        await out.write(sealer ? sealer.push(data) : data);
+        this.partial = { id: blob.id, bytes: at + data.length };
+      }
+      return await out.end();
+    } catch (e) {
+      out.abort();
+      throw e;
+    } finally {
+      this.partial = { id: '', bytes: 0 };
+    }
+  }
+
   private async toLocal(blob: BlobRow) {
     const { db, storage } = this.ctx;
     await storage.requireDisk(blob.size);
     const tmp = storage.tmpPath(`blob-${blob.id}`);
     const file = await open(tmp, 'w');
     try {
-      for (const c of storage.chunks(blob.id)) {
+      for (const b of storage.blocks(blob.id)) {
         if (!this.wanted(blob.id, 'local')) break;
-        const data = await storage.fetchChunk(c);
-        await file.write(data, 0, data.length, c.offset);
+        const data = await storage.fetchBlock(b);
+        await file.write(data, 0, data.length, b.offset);
       }
       await file.sync();
     } finally {
@@ -193,4 +230,14 @@ export class Worker {
       }
     }
   }
+}
+
+async function readFully(file: FileHandle, offset: number, size: number): Promise<Buffer> {
+  const buf = Buffer.allocUnsafe(size);
+  for (let filled = 0; filled < size; ) {
+    const { bytesRead } = await file.read(buf, filled, size - filled, offset + filled);
+    if (!bytesRead) throw new Error('File on disk is shorter than expected');
+    filled += bytesRead;
+  }
+  return buf;
 }

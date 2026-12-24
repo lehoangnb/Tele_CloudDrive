@@ -95,8 +95,8 @@ export class Backup {
     try {
       db.run('VACUUM INTO ?', tmp);
       const copy = new DatabaseSync(tmp);
-      // Signed-in devices and half-finished uploads mean nothing on another day.
-      copy.exec('PRAGMA journal_mode=DELETE; DELETE FROM sessions; DELETE FROM uploads;');
+      // Telegram revokes a sign-in used from two places. Signed-in devices and half-finished uploads mean nothing on another day.
+      copy.exec('PRAGMA journal_mode=DELETE; DELETE FROM sessions; DELETE FROM uploads; DELETE FROM settings WHERE key=\'tg_session\';');
       copy.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('backup_taken_at',?)").run(String(Date.now()));
       copy.close();
       return await pack(await readFile(tmp), password);

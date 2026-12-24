@@ -13,6 +13,9 @@ const FALLBACK: Record<string, string> = {
   tg_api_base: 'https://api.telegram.org',
   tg_proxy: '',
   tg_encrypt: '1',
+  tg_mtproto: '0',
+  tg_api_id: '',
+  tg_api_hash: '',
 };
 
 /** Precedence: value saved in the admin page, then environment variable, then built-in default. */

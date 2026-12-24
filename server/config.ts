@@ -10,6 +10,8 @@ export interface Config {
   uploadChunk: number;
   /** Bytes per Telegram message. Bots can only download files up to 20 MB. */
   tgChunk: number;
+  /** Segments of 1 MiB per message sent over MTProto, where files may have up to 2000 MiB. */
+  tgSegments: number;
   /** Disk budget for decrypted Telegram chunks kept for streaming. */
   cacheBytes: number;
   /** Free disk space that uploads may never eat into. */
@@ -39,6 +41,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   seed('tg_chat_id', 'TELEGRAM_CHAT_ID');
   seed('tg_api_base', 'TELEGRAM_API_BASE');
   seed('tg_proxy', 'TELEGRAM_PROXY');
+  seed('tg_mtproto', 'TELEGRAM_MTPROTO');
+  seed('tg_api_id', 'TELEGRAM_API_ID');
+  seed('tg_api_hash', 'TELEGRAM_API_HASH');
 
   return {
     host: env.HOST || '0.0.0.0',
@@ -48,6 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: ['1', 'true', 'yes'].includes((env.TRUST_PROXY || '').toLowerCase()),
     uploadChunk: Math.max(1, num('UPLOAD_CHUNK_MB', 8)) * MB,
     tgChunk: 19 * MB,
+    tgSegments: 2000,
     cacheBytes: num('TELEGRAM_CACHE_MB', 1024) * MB,
     reserveBytes: num('DISK_RESERVE_MB', 512) * MB,
     admin:

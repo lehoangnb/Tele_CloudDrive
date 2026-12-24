@@ -586,6 +586,7 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     await uploads.stop();
     await jobs.stop();
     await ctx.worker.stop();
+    await ctx.telegram.close();
     db.close();
   });
   return { app, ctx };

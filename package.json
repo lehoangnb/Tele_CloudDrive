@@ -19,6 +19,10 @@
   "dependencies": {
     "@fastify/cookie": "^11.1.6",
     "@fastify/static": "^11.0.0",
+    "@fuman/net": "^0.0.24",
+    "@fuman/node": "^0.0.24",
+    "@mtcute/core": "^0.32.9",
+    "@mtcute/wasm": "^0.32.9",
     "fastify": "^5.12.10",
     "mime-types": "^3.0.2",
     "smb3-client": "0.2.0",

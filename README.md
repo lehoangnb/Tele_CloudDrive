@@ -26,7 +26,7 @@ Tệp nằm trên ổ đĩa máy chủ, hoặc được mã hoá rồi gửi lê
 
 ## Điểm đặc biệt
 
-- **Telegram làm ổ đĩa phụ.** Tệp được chia thành phần 19 MB và gửi vào kênh riêng tư qua bot của chính bạn. Tệp lớn đi thẳng lên Telegram, không ghi xuống đĩa, nên tải lên được cả tệp lớn hơn ổ đĩa máy chủ.
+- **Telegram làm ổ đĩa phụ.** Tệp được chia thành phần 19 MB và gửi vào kênh riêng tư qua bot của chính bạn, hoặc gửi nguyên đến 2000 MB nếu bật MTProto. Tệp lớn đi thẳng lên Telegram, không ghi xuống đĩa, nên tải lên được cả tệp lớn hơn ổ đĩa máy chủ.
 - **Bạn chọn có mã hoá hay không.** Mặc định là AES-256-GCM, khoá chỉ nằm trên máy chủ của bạn. Cần mở tệp ngay trong Telegram thì chọn *Không mã hoá* khi tải lên.
 - **Dùng luôn thư mục có sẵn trên NAS hay máy khác** qua SSH hoặc Samba. Tệp giữ nguyên chỗ, nguyên chủ sở hữu và quyền.
 - **Xem Word, Excel, PowerPoint ngay trong trình duyệt**, không gửi tệp cho Google, Microsoft hay dịch vụ nào khác.
@@ -187,8 +187,9 @@ Vào **Quản trị → Telegram** và làm theo ba bước trên màn hình: t�
 
 - **Máy chủ không vào được Telegram** (một số nhà mạng chặn): mở phần *Kết nối mạng* và nhập proxy `http://` hoặc `socks5://`, hoặc địa chỉ Bot API riêng.
 - **Cách hoạt động**: tệp trên 19 MB được chuyển thẳng lên Telegram thành từng phần 19 MB (bot chỉ tải về được tệp dưới 20 MB), không ghi xuống ổ đĩa, nên tải lên được tệp lớn hơn cả ổ đĩa máy chủ. Tốc độ tải lên khi đó theo tốc độ gửi lên Telegram, và cần giữ trang mở đến khi xong. Tệp nhỏ hơn lên máy chủ trước rồi được chuyển đi trong nền.
+- **Gửi nguyên tệp đến 2000 MB (tuỳ chọn)**: chọn *Nguyên tệp đến 2000 MB* và nhập `api_id`, `api_hash` lấy ở [my.telegram.org](https://my.telegram.org). Bot khi đó gửi và đọc tệp trên 19 MB bằng MTProto, mỗi tệp một tin nhắn; tệp lớn hơn nữa mới bị chia. Tệp nhỏ vẫn đi qua Bot API. Đổi qua lại lúc nào cũng được và tệp cũ vẫn mở bình thường, nhưng phải giữ `api_id` và `api_hash` khi còn tệp gửi theo cách này. Nếu đứt giữa chừng, phần đang gửi phải gửi lại từ đầu, tức là có thể đến 2000 MB. Đặt được bằng biến môi trường `TELEGRAM_MTPROTO=1`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`.
 - **Bộ nhớ**: các phần đang chuyển nằm trong RAM, mỗi lúc tối đa bốn phần cho mọi lượt tải lên cộng lại. Khi nhiều tệp lớn lên cùng lúc, nên để dư khoảng 400 MB RAM.
-- **Mở tệp ngay trong Telegram**: chọn *Không mã hoá* khi được hỏi lúc tải lên (chỉ hỏi khi lưu vào Telegram; lựa chọn đứng đầu là mặc định do quản trị viên đặt trong **Quản trị → Telegram**). Tệp đến 19 MB giữ nguyên tên và mở được trong kênh; tệp lớn hơn bị chia thành `.part001`, `.part002`… nên phải tải đủ các phần và ghép lại mới mở được. Phiên bản mới của một tệp giữ lựa chọn của tệp đó. Tệp đã gửi không đổi, và ai vào được kênh đều đọc được.
+- **Mở tệp ngay trong Telegram**: chọn *Không mã hoá* khi được hỏi lúc tải lên (chỉ hỏi khi lưu vào Telegram; lựa chọn đứng đầu là mặc định do quản trị viên đặt trong **Quản trị → Telegram**). Tệp đến 19 MB giữ nguyên tên và mở được trong kênh; tệp lớn hơn, nếu không bật gửi nguyên tệp, bị chia thành `.part001`, `.part002`… nên phải tải đủ các phần và ghép lại mới mở được. Phiên bản mới của một tệp giữ lựa chọn của tệp đó. Tệp đã gửi không đổi, và ai vào được kênh đều đọc được.
 - **Tốc độ**: Telegram giới hạn số tin mỗi phút, nên tệp rất lớn sẽ mất thời gian. Gặp giới hạn hay lỗi mạng, CloudDrive tự đợi và làm tiếp từ phần dang dở.
 - **Không đổi sang bot khác** khi còn tệp trên Telegram: mã tệp chỉ dùng được với bot đã gửi nó. Tạo lại token cho cùng một bot thì không sao.
 - Telegram không cam kết đây là dịch vụ lưu trữ. Đừng để bản duy nhất của dữ liệu quan trọng ở đó.
