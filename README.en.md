@@ -75,7 +75,7 @@ Files live on the server's disk, or are encrypted and stored on Telegram.
 ## Features
 
 - **Files and folders**: drag and drop whole folders, chunked uploads that resume after a dropped connection, ZIP downloads, move, copy, rename, stars, recent files, trash and version history.
-- **Previews** for images, video, audio, PDF, text, Word, Excel and PowerPoint, plus text editing on the web. The old `.doc` and `.ppt` formats have no preview.
+- **Previews** for images (including HEIC and multi-page TIFF), video, audio, PDF, text, code with syntax highlighting, Word, Excel, PowerPoint, RTF and OpenDocument (`.odt`, `.ods`, `.odp`), plus text editing on the web. The old `.doc` and `.ppt` formats show their content with simplified formatting.
 - **Archive listings** for `.zip`, `.rar`, `.7z`, `.tar`, `.tar.gz` and `.tar.zst`. Not yet `.xz`, `.bz2` or `.iso`.
 - **Sharing** with other users (view or edit), or by public link with a password, expiry date and download limit.
 - **Storage choice** per file, per folder or by default, and files can move between the server and Telegram at any time.
@@ -189,6 +189,6 @@ Report bugs and ideas through Issues. Before sending a pull request, run `npm te
 
 ## License
 
-CloudDrive is open source under the [MIT License](LICENSE): use, change and redistribute it freely, commercially too, as long as the copyright notice stays. Third-party libraries keep their own licenses; SheetJS in `vendor/` is under Apache 2.0.
+CloudDrive is open source under the [MIT License](LICENSE): use, change and redistribute it freely, commercially too, as long as the copyright notice stays. Third-party libraries keep their own licenses; SheetJS in `vendor/` is under Apache 2.0, and libheif, which decodes HEIC photos, is under LGPL 3.0.
 
 CloudDrive is not affiliated with Telegram, Google or Microsoft.

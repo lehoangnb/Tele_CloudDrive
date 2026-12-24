@@ -76,7 +76,7 @@ Tệp nằm trên ổ đĩa máy chủ, hoặc được mã hoá rồi gửi lê
 
 - **Tệp và thư mục**: kéo thả cả thư mục, tải lên tệp lớn theo từng phần và tự nối lại khi rớt mạng, tải xuống nhiều mục dạng ZIP, di chuyển, sao chép, đổi tên, gắn sao, gần đây, thùng rác, lịch sử phiên bản.
 - **Tìm kiếm** không cần gõ dấu: `bao cao` tìm ra `Báo cáo`.
-- **Xem trước** ảnh, video, nhạc, PDF, văn bản, Word, Excel, PowerPoint; sửa tệp văn bản ngay trên web. Tệp Office được hiển thị ngay trong trình duyệt, không gửi đi đâu. Định dạng cũ `.doc` và `.ppt` chưa xem trước được.
+- **Xem trước** ảnh (kể cả HEIC và TIFF nhiều trang), video, nhạc, PDF, văn bản, mã nguồn có tô màu cú pháp, Word, Excel, PowerPoint, RTF, OpenDocument (`.odt`, `.ods`, `.odp`); sửa tệp văn bản ngay trên web. Tệp Office được hiển thị ngay trong trình duyệt, không gửi đi đâu. Định dạng cũ `.doc` và `.ppt` hiện nội dung với định dạng đơn giản.
 - **Xem danh sách tệp trong tệp nén** mà không cần giải nén: `.zip`, `.rar`, `.7z`, `.tar`, `.tar.gz`, `.tar.zst`. Chưa hỗ trợ `.xz`, `.bz2` và `.iso`.
 - **Chia sẻ** với người dùng khác (xem / chỉnh sửa) hoặc bằng link công khai có mật khẩu, ngày hết hạn, giới hạn lượt tải.
 - **Phím tắt** cho hầu hết thao tác: nhấn `?` để xem danh sách. `Delete` bỏ vào thùng rác, `Shift+Delete` (hoặc giữ Shift khi bấm nút xoá) xoá vĩnh viễn sau khi hỏi lại; chỉ chủ sở hữu mới xoá vĩnh viễn được.
@@ -231,6 +231,6 @@ Báo lỗi và góp ý qua Issues. Với pull request, hãy chạy `npm test` v�
 
 ## Giấy phép
 
-CloudDrive là phần mềm mã nguồn mở theo [giấy phép MIT](LICENSE): được tự do dùng, sửa và phân phối lại, kể cả cho mục đích thương mại, miễn là giữ thông báo bản quyền. Thư viện bên thứ ba giữ giấy phép riêng của chúng; SheetJS trong `vendor/` dùng Apache 2.0.
+CloudDrive là phần mềm mã nguồn mở theo [giấy phép MIT](LICENSE): được tự do dùng, sửa và phân phối lại, kể cả cho mục đích thương mại, miễn là giữ thông báo bản quyền. Thư viện bên thứ ba giữ giấy phép riêng của chúng; SheetJS trong `vendor/` dùng Apache 2.0, libheif để mở ảnh HEIC dùng LGPL 3.0.
 
 CloudDrive không liên kết với Telegram, Google hay Microsoft.

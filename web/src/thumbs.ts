@@ -1,13 +1,17 @@
 import { api, fileUrl } from './api';
+import { decodePicture, rawKind } from './decode';
 import type { Listed } from './ItemList';
 
 const SIZE = 480;
 const LAZY_LIMIT = 20 * 1024 * 1024;
 
-/** Pictures that arrived without passing through a browser have no preview until someone who may add one sees them. */
+/**
+ * Pictures that arrived without passing through a browser have no preview until someone who may add one sees them.
+ * The same goes for HEIC and TIFF files uploaded before the app could read them.
+ */
 export const lacksThumb = (i: Listed) =>
-  !!i.external && !i.thumb && !i.trashedAt && (i.role === 'owner' || i.role === 'editor') &&
-  i.mime.startsWith('image/') && i.mime !== 'image/svg+xml' && i.size > 0 && i.size <= LAZY_LIMIT;
+  (!!i.external || !!rawKind(i)) && !i.thumb && !i.trashedAt && (i.role === 'owner' || i.role === 'editor') &&
+  (i.mime.startsWith('image/') || !!rawKind(i)) && i.mime !== 'image/svg+xml' && i.size > 0 && i.size <= LAZY_LIMIT;
 
 const made = new Map<string, Promise<string | null>>();
 const waiting: (() => void)[] = [];
@@ -77,8 +81,10 @@ async function fromVideo(file: Blob): Promise<Blob | null> {
 export async function makeThumb(file: File): Promise<Blob | null> {
   try {
     if (file.type.startsWith('video/')) return await fromVideo(file);
-    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml' || file.size > 60 * 1024 * 1024) return null;
-    const bmp = await createImageBitmap(file);
+    // Windows knows no type for these, so their name counts too.
+    const raw = rawKind({ name: file.name, mime: file.type });
+    if ((!raw && !file.type.startsWith('image/')) || file.type === 'image/svg+xml' || file.size > 60 * 1024 * 1024) return null;
+    const bmp = raw ? (await decodePicture(file, raw)).bitmap : await createImageBitmap(file);
     const out = await draw(bmp, bmp.width, bmp.height);
     bmp.close();
     return out;

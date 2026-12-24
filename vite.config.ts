@@ -40,6 +40,8 @@ function serviceWorker(): Plugin {
 export default defineConfig({
   root: 'web',
   plugins: [react(), serviceWorker()],
+  // Lets a worker load each picture decoder only when it is needed.
+  worker: { format: 'es' },
   build: { outDir: '../dist/web', emptyOutDir: true, chunkSizeWarningLimit: 1500 },
   server: { port: 5173, proxy: { '/api': 'http://127.0.0.1:8080' } },
 });

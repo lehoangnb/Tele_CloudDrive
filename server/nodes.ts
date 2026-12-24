@@ -54,7 +54,7 @@ const TYPE_FILTERS: Record<string, string> = {
   audio: "n.mime LIKE 'audio/%'",
   pdf: "n.mime='application/pdf'",
   document:
-    "(n.mime LIKE 'text/%' OR n.mime LIKE '%word%' OR n.mime LIKE '%opendocument%' OR n.mime LIKE '%ms-excel%' OR n.mime LIKE '%spreadsheet%' OR n.mime LIKE '%powerpoint%' OR n.mime LIKE '%presentation%')",
+    "(n.mime LIKE 'text/%' OR n.mime LIKE '%rtf' OR n.mime LIKE '%word%' OR n.mime LIKE '%opendocument%' OR n.mime LIKE '%ms-excel%' OR n.mime LIKE '%spreadsheet%' OR n.mime LIKE '%powerpoint%' OR n.mime LIKE '%presentation%')",
   archive: "(n.mime LIKE '%zip%' OR n.mime LIKE '%compressed%' OR n.mime LIKE '%tar%' OR n.mime LIKE '%rar%')",
 };
 

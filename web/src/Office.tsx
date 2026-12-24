@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WorkBook, WorkSheet } from 'xlsx';
 import { t } from './i18n';
+import type { OfficeKind } from './kinds';
+import { toDom } from './rich';
 import { Button, Opening } from './ui';
 
 interface Props {
-  kind: 'word' | 'sheet' | 'slides';
+  kind: OfficeKind;
   url: string;
   onFail: () => void;
 }
@@ -21,7 +23,52 @@ export default function Office({ kind, url, onFail }: Props) {
   }, [url]);
   if (!data) return <Opening />;
   if (kind === 'sheet') return <Sheets data={data} onFail={onFail} />;
-  return <Pages data={data} kind={kind} onFail={onFail} />;
+  return <Pages data={data} kind={trueKind(kind, new Uint8Array(data, 0, Math.min(8, data.byteLength)))} onFail={onFail} />;
+}
+
+type PagesKind = Exclude<OfficeKind, 'sheet'>;
+
+/** Many .doc files are really RTF or a renamed .docx, which Word opens without a word. */
+function trueKind(kind: PagesKind, head: Uint8Array): PagesKind {
+  const start = String.fromCharCode(...head);
+  if (start.startsWith('{\\rtf')) return 'rtf';
+  if (start.startsWith('PK')) return kind === 'doc' || kind === 'rtf' ? 'word' : kind === 'ppt' ? 'slides' : kind;
+  if (start.startsWith('\xd0\xcf\x11\xe0')) return kind === 'word' || kind === 'rtf' ? 'doc' : kind === 'slides' ? 'ppt' : kind;
+  return kind;
+}
+
+const RICH_STYLE = `:host { color-scheme: light; }
+  article { box-sizing: border-box; margin: 4px auto 24px; background: #fff; color: #000; font: 12pt/1.25 'Times New Roman', 'Liberation Serif', serif; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 36pt; }
+  p, h1, h2, h3, h4, h5, h6 { margin: 0; font: inherit; }
+  a { color: #0b57d0; }
+  img { max-width: 100%; vertical-align: bottom; }
+  table { border-collapse: collapse; }
+  td { padding: 1pt 5pt; vertical-align: top; }
+  hr { margin: 28pt 0; border: 0; border-top: 1px dashed #aaa; }
+  .box { margin: 6pt 0; padding: 4pt 6pt; border: 1px solid #ccc; }
+  .notes { margin-top: 24pt; padding-top: 6pt; border-top: 1px solid #999; }
+  article:has(> .slide) { background: none; }
+  .slide { position: relative; box-sizing: border-box; min-height: 300pt; margin-bottom: 14px; padding: 30pt 40pt; overflow: hidden; background: #fff; }
+  .slide td { border: 1px solid #bbb; }
+  .slide > .box { box-sizing: border-box; display: flex; flex-direction: column; margin: 0; border: 0; }`;
+
+async function readRich(kind: 'rtf' | 'odf' | 'doc' | 'ppt', data: ArrayBuffer) {
+  if (kind === 'odf') return (await import('./odf')).readOdf(data);
+  if (kind === 'rtf') return (await import('./rtf')).readRtf(new Uint8Array(data));
+  const old = await import('./oldoffice');
+  return kind === 'doc' ? old.readDoc(new Uint8Array(data)) : old.readPpt(new Uint8Array(data));
+}
+
+/** Shrinks pages that are wider than the window. */
+function fitWidth(el: HTMLElement, body: HTMLElement, selector: string) {
+  const fit = () => {
+    const page = body.querySelector<HTMLElement>(selector);
+    if (page) body.style.zoom = String(Math.min(1, el.clientWidth / (page.offsetWidth || 1)));
+  };
+  fit();
+  const watch = new ResizeObserver(fit);
+  watch.observe(el);
+  return () => watch.disconnect();
 }
 
 /** Documents are untrusted: keep web and mail links, open them elsewhere, and disarm everything else. */
@@ -34,7 +81,7 @@ function disarmLinks(e: Event) {
   if (/^(https?:\/\/|mailto:)/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer');
 }
 
-function Pages({ data, kind, onFail }: { data: ArrayBuffer; kind: 'word' | 'slides'; onFail: () => void }) {
+function Pages({ data, kind, onFail }: { data: ArrayBuffer; kind: PagesKind; onFail: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -55,14 +102,17 @@ function Pages({ data, kind, onFail }: { data: ArrayBuffer; kind: 'word' | 'slid
         root.append(styles, own, body);
         const { renderAsync } = await import('docx-preview');
         await renderAsync(data, body, styles, { renderAltChunks: false, useBase64URL: true, ignoreLastRenderedPageBreak: false });
-        const fit = () => {
-          const page = body.querySelector<HTMLElement>('section.docx');
-          if (page) body.style.zoom = String(Math.min(1, el.clientWidth / (page.offsetWidth || 1)));
-        };
-        fit();
-        const watch = new ResizeObserver(fit);
-        watch.observe(el);
-        cleanup = () => watch.disconnect();
+        cleanup = fitWidth(el, body, 'section.docx');
+      } else if (kind !== 'slides') {
+        const doc = await readRich(kind, data);
+        if (!live) return;
+        const { root, free } = toDom(doc);
+        const [style, body] = [document.createElement('style'), document.createElement('div')];
+        style.textContent = RICH_STYLE;
+        body.append(root);
+        box.attachShadow({ mode: 'open' }).append(style, body);
+        const unfit = fitWidth(el, body, 'article');
+        cleanup = () => (unfit(), free());
       } else {
         const { PptxViewer, RECOMMENDED_ZIP_LIMITS } = await import('@aiden0z/pptx-renderer');
         if (!live) return;
@@ -90,6 +140,7 @@ function Pages({ data, kind, onFail }: { data: ArrayBuffer; kind: 'word' | 'slid
   return (
     <div className="office">
       {!ready && <div className="office-wait"><Opening /></div>}
+      {ready && (kind === 'doc' || kind === 'ppt') && <p className="office-note">{t(kind === 'doc' ? 'oldWord' : 'oldSlides')}</p>}
       <div ref={host} className={`office-pages is-${kind}`} tabIndex={0} onClickCapture={(e) => disarmLinks(e.nativeEvent)} />
     </div>
   );

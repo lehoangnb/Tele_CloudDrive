@@ -3,15 +3,19 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { errorText, refresh, startDownload } from './api';
 import { Archive } from './Archive';
 import { saveText, storageOf } from './actions';
+import { rawKind } from './decode';
 import { bytes } from './format';
+import { highlight } from './highlight';
 import { t } from './i18n';
 import type { Listed } from './ItemList';
 import { isText, kindOf, KindIcon, officeKind } from './kinds';
+import { Picture } from './Picture';
 import { Button, confirm, IconButton, Opening, toast } from './ui';
 
 const Office = lazy(() => import('./Office'));
 const TEXT_LIMIT = 2 * 1024 * 1024;
 const OFFICE_LIMIT = 60 * 1024 * 1024;
+const RAW_LIMIT = 200 * 1024 * 1024;
 
 interface Props {
   items: Listed[];
@@ -97,6 +101,8 @@ function Body({ item, url, editable, setDirty }: { item: Listed; url: string; ed
     </div>
   );
   if (failed) return none(t(kind === 'image' || kind === 'video' || kind === 'audio' ? 'noPreview' : 'previewFailed'));
+  const raw = kind === 'image' ? rawKind(item) : null;
+  if (raw) return item.size > RAW_LIMIT ? none(t('textTooBig')) : <Picture url={url} name={item.name} kind={raw} onFail={() => setFailed(true)} />;
   if (kind === 'image') {
     return (
       <>
@@ -120,7 +126,6 @@ function Body({ item, url, editable, setDirty }: { item: Listed; url: string; ed
     return <div className="pdf"><iframe src={url} title={item.name} onLoad={ready} />{waiting && <Opening over />}<a className="btn" href={url} target="_blank" rel="noreferrer"><ExternalLink size={16} />{t('openNewTab')}</a></div>;
   }
   const office = officeKind(item.name);
-  if (office === 'old') return none(t('oldOffice'));
   if (office) {
     return item.size > OFFICE_LIMIT ? (
       none(t('textTooBig'))
@@ -144,6 +149,14 @@ function TextBody({ item, url, editable, setDirty, onFail }: { item: Listed; url
       .then((x) => live && setText(x), () => live && onFail());
     return () => void (live = false);
   }, [url]);
+  // The plain text shows at once; its colours follow when they are ready.
+  const [colored, setColored] = useState<{ text: string; html: string } | null>(null);
+  useEffect(() => {
+    if (text === null) return;
+    const stop = new AbortController();
+    void highlight(item.name, text, stop.signal).then((html) => html !== null && !stop.signal.aborted && setColored({ text, html }));
+    return () => stop.abort();
+  }, [text, item.name]);
   if (text === null) return <Opening />;
 
   const save = async () => {
@@ -175,7 +188,8 @@ function TextBody({ item, url, editable, setDirty, onFail }: { item: Listed; url
         </div>
       )}
       {draft === null ? (
-        <pre tabIndex={0}>{text}</pre>
+        // The highlighter escapes the text, so the only markup in it is its own <span class>.
+        colored?.text === text ? <pre tabIndex={0} dangerouslySetInnerHTML={{ __html: colored.html }} /> : <pre tabIndex={0}>{text}</pre>
       ) : (
         <textarea
           autoFocus
