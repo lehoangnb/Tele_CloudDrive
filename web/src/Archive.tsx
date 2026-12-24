@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, errorText } from './api';
 import { t } from './i18n';
 import { ItemList, sortItems, type Listed, type Sort } from './ItemList';
-import { Button } from './ui';
+import { Button, Opening } from './ui';
 
 interface Entry {
   path: string;
@@ -52,7 +52,7 @@ export function Archive({ item, url, onFail }: { item: Listed; url: string; onFa
   const { entries, truncated, encrypted } = q.data ?? {};
   const items = useMemo(() => sortItems(inside(entries ?? [], dir), sort), [entries, dir, sort]);
   if (q.isError) return onFail(errorText(q.error));
-  if (!entries) return <p className="stage-note">{t('loading')}</p>;
+  if (!entries) return <Opening />;
 
   const go = (to: string[]) => {
     setDir(to);

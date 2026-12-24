@@ -7,7 +7,7 @@ import { bytes } from './format';
 import { t } from './i18n';
 import type { Listed } from './ItemList';
 import { isText, kindOf, KindIcon, officeKind } from './kinds';
-import { Button, confirm, IconButton, toast } from './ui';
+import { Button, confirm, IconButton, Opening, toast } from './ui';
 
 const Office = lazy(() => import('./Office'));
 const TEXT_LIMIT = 2 * 1024 * 1024;
@@ -83,6 +83,11 @@ export function Preview(p: Props) {
 function Body({ item, url, editable, setDirty }: { item: Listed; url: string; editable: boolean; setDirty: (v: boolean) => void }) {
   const [failed, setFailed] = useState(false);
   const [zoom, setZoom] = useState(false);
+  const [waiting, setWaiting] = useState(true);
+  const ready = () => setWaiting(false);
+  // Playback also pauses for data later on, for example after jumping to a part not fetched yet.
+  // `suspend` covers phones that load nothing more until the user presses play.
+  const media = { onWaiting: () => setWaiting(true), onLoadedData: ready, onCanPlay: ready, onPlaying: ready, onSuspend: ready, onError: () => setFailed(true) };
   const kind = kindOf(item);
   const none = (text: string) => (
     <div className="no-preview">
@@ -93,13 +98,26 @@ function Body({ item, url, editable, setDirty }: { item: Listed; url: string; ed
   );
   if (failed) return none(t(kind === 'image' || kind === 'video' || kind === 'audio' ? 'noPreview' : 'previewFailed'));
   if (kind === 'image') {
-    return <img src={url} alt={item.name} className={zoom ? 'is-zoomed' : ''} onClick={() => setZoom(!zoom)} onError={() => setFailed(true)} />;
+    return (
+      <>
+        <img src={url} alt={item.name} className={zoom ? 'is-zoomed' : ''} onClick={() => setZoom(!zoom)} onLoad={ready} onError={() => setFailed(true)} />
+        {waiting && <Opening over />}
+      </>
+    );
   }
-  if (kind === 'video') return <video src={url} controls autoPlay playsInline onError={() => setFailed(true)} />;
-  if (kind === 'audio') return <div className="audio"><KindIcon item={item} size={56} /><audio src={url} controls autoPlay onError={() => setFailed(true)} /></div>;
+  if (kind === 'video') return <><video src={url} controls autoPlay playsInline {...media} />{waiting && <Opening over />}</>;
+  if (kind === 'audio') {
+    return (
+      <div className="audio">
+        <KindIcon item={item} size={56} />
+        <audio src={url} controls autoPlay {...media} />
+        <div className="audio-wait">{waiting && <Opening />}</div>
+      </div>
+    );
+  }
   if (kind === 'pdf') {
     // Phones show no PDF inside a page, so they also get a link that opens the system viewer.
-    return <div className="pdf"><iframe src={url} title={item.name} /><a className="btn" href={url} target="_blank" rel="noreferrer"><ExternalLink size={16} />{t('openNewTab')}</a></div>;
+    return <div className="pdf"><iframe src={url} title={item.name} onLoad={ready} />{waiting && <Opening over />}<a className="btn" href={url} target="_blank" rel="noreferrer"><ExternalLink size={16} />{t('openNewTab')}</a></div>;
   }
   const office = officeKind(item.name);
   if (office === 'old') return none(t('oldOffice'));
@@ -107,7 +125,7 @@ function Body({ item, url, editable, setDirty }: { item: Listed; url: string; ed
     return item.size > OFFICE_LIMIT ? (
       none(t('textTooBig'))
     ) : (
-      <Suspense fallback={<p className="stage-note">{t('loading')}</p>}><Office kind={office} url={url} onFail={() => setFailed(true)} /></Suspense>
+      <Suspense fallback={<Opening />}><Office kind={office} url={url} onFail={() => setFailed(true)} /></Suspense>
     );
   }
   if (isText(item)) return item.size > TEXT_LIMIT ? none(t('textTooBig')) : <TextBody item={item} url={url} editable={editable} setDirty={setDirty} onFail={() => setFailed(true)} />;
@@ -126,7 +144,7 @@ function TextBody({ item, url, editable, setDirty, onFail }: { item: Listed; url
       .then((x) => live && setText(x), () => live && onFail());
     return () => void (live = false);
   }, [url]);
-  if (text === null) return <p className="stage-note">{t('loading')}</p>;
+  if (text === null) return <Opening />;
 
   const save = async () => {
     setBusy(true);

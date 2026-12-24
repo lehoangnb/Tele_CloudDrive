@@ -246,6 +246,8 @@ const S = {
   goHome: ['Về trang chính', 'Go to the home page'],
 
   // preview
+  opening: ['Đang mở tệp…', 'Opening the file…'],
+  openingSlow: ['Tệp này cần thêm thời gian để mở, vui lòng đợi.', 'This file needs a little longer to open. Please wait.'],
   noPreview: ['Không xem trước được loại tệp này', 'No preview for this file type'],
   previewFailed: ['Không mở được tệp', 'Could not open the file'],
   textTooBig: ['Tệp quá lớn để xem trước', 'Too large to preview'],

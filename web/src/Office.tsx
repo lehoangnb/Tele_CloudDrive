@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WorkBook, WorkSheet } from 'xlsx';
 import { t } from './i18n';
-import { Button } from './ui';
+import { Button, Opening } from './ui';
 
 interface Props {
   kind: 'word' | 'sheet' | 'slides';
@@ -19,7 +19,7 @@ export default function Office({ kind, url, onFail }: Props) {
       .then(setData, () => stop.signal.aborted || onFail());
     return () => stop.abort();
   }, [url]);
-  if (!data) return <p className="stage-note">{t('loading')}</p>;
+  if (!data) return <Opening />;
   if (kind === 'sheet') return <Sheets data={data} onFail={onFail} />;
   return <Pages data={data} kind={kind} onFail={onFail} />;
 }
@@ -89,7 +89,7 @@ function Pages({ data, kind, onFail }: { data: ArrayBuffer; kind: 'word' | 'slid
   }, [data, kind]);
   return (
     <div className="office">
-      {!ready && <p className="stage-note office-wait">{t('loading')}</p>}
+      {!ready && <div className="office-wait"><Opening /></div>}
       <div ref={host} className={`office-pages is-${kind}`} tabIndex={0} onClickCapture={(e) => disarmLinks(e.nativeEvent)} />
     </div>
   );
@@ -118,7 +118,7 @@ function Sheets({ data, onFail }: { data: ArrayBuffer; onFail: () => void }) {
       });
     return () => void (live = false);
   }, [data]);
-  if (!book) return <p className="stage-note">{t('loading')}</p>;
+  if (!book) return <Opening />;
   const { xlsx, wb } = book;
   const names = wb.SheetNames.filter((_, i) => !wb.Workbook?.Sheets?.[i]?.Hidden);
   const name = names[active] ?? wb.SheetNames[0];

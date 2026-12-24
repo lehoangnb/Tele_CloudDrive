@@ -1,4 +1,4 @@
-import { X, type LucideIcon } from 'lucide-react';
+import { LoaderCircle, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { errorText } from './api';
 import { t, type Key } from './i18n';
@@ -79,6 +79,24 @@ function Toasts() {
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Shown while a file is being opened. Files kept on Telegram are fetched first, so a long wait is explained. */
+export function Opening({ over }: { over?: boolean }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 3000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div className={`opening${over ? ' is-over' : ''}`} role="status">
+      <div>
+        <LoaderCircle size={34} className="spin" aria-hidden="true" />
+        <p>{t('opening')}</p>
+        {slow && <small>{t('openingSlow')}</small>}
+      </div>
     </div>
   );
 }
