@@ -11,6 +11,8 @@ export function bytes(n: number): string {
   return `${n.toLocaleString(locale(), { maximumFractionDigits: n < 10 ? 1 : 0 })} ${units[i]}`;
 }
 
+export const perSecond = (n: number) => `${bytes(Math.round(n))}/s`;
+
 /** Zero stands for an unknown time. */
 export function when(ms: number): string {
   if (!ms) return '–';

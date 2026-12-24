@@ -1,10 +1,10 @@
 import { CheckCircle2, ChevronDown, ChevronUp, CircleAlert, RotateCw, X } from 'lucide-react';
 import { useState } from 'react';
-import { bytes } from './format';
+import { bytes, perSecond } from './format';
 import { t } from './i18n';
 import { KindIcon } from './kinds';
 import { IconButton } from './ui';
-import { cancelAll, cancelUpload, clearUploads, isActive, retryUpload, useUploads, type Task } from './uploads';
+import { cancelAll, cancelUpload, clearUploads, isActive, retryUpload, uploadSpeed, useUploads, type Task } from './uploads';
 
 export function UploadTray() {
   const tasks = useUploads();
@@ -17,6 +17,7 @@ export function UploadTray() {
   const total = counted.reduce((n, x) => n + x.file.size, 0);
   const sent = counted.reduce((n, x) => n + (x.status === 'done' ? x.file.size : x.sent), 0);
   const title = busy.length ? t('uploadingN', { n: busy.length }) : failed ? t('uploadsFailed', { n: failed }) : t('uploadsDone', { n: done });
+  const speed = busy.some((x) => x.sent < x.file.size) ? uploadSpeed() : undefined;
   // Running and failed uploads first; long lists stay cheap to draw.
   const order = { error: 0, uploading: 1, finishing: 1, queued: 2, done: 3, cancelled: 4 };
   const shown = [...tasks].sort((a, b) => order[a.status] - order[b.status]).slice(0, 80);
@@ -24,6 +25,7 @@ export function UploadTray() {
     <section className="tray" aria-label={title}>
       <header>
         <strong>{title}</strong>
+        {speed !== undefined && <small>{perSecond(speed)}</small>}
         {busy.length > 0 && <button className="text-btn" onClick={cancelAll}>{t('cancelAll')}</button>}
         <IconButton icon={open ? ChevronDown : ChevronUp} label={open ? t('collapse') : t('expand')} onClick={() => setOpen(!open)} />
         {!busy.length && <IconButton icon={X} label={t('hide')} onClick={clearUploads} />}
@@ -36,9 +38,11 @@ export function UploadTray() {
 
 function Row({ x }: { x: Task }) {
   const pct = x.file.size ? Math.floor((x.sent / x.file.size) * 100) : 0;
+  // Once everything is sent, only the server is still working.
+  const speed = x.speed !== undefined && x.sent < x.file.size ? ` · ${perSecond(x.speed)}` : '';
   const note = {
     queued: t('queued'),
-    uploading: `${pct}% · ${bytes(x.file.size)}`,
+    uploading: `${pct}% · ${bytes(x.file.size)}${speed}`,
     finishing: t('finishing'),
     done: bytes(x.file.size),
     error: x.error,

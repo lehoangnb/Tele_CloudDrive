@@ -396,6 +396,8 @@ dialog::backdrop { background: rgb(12 17 27 / 55%); }
 }
 .tray header { display: flex; align-items: center; gap: 2px; padding: 7px 8px 7px 16px; }
 .tray header strong { flex: 1; font-weight: 600; }
+.tray header small { margin: 0 8px; white-space: nowrap; }
+.tray small { font-variant-numeric: tabular-nums; }
 .tray header .text-btn { font-size: 13px; margin-right: 6px; }
 .tray-bar { height: 4px; background: var(--line); }
 .tray-bar i { display: block; height: 100%; background: var(--brand); transition: width .15s linear; }

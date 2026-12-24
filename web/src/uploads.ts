@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiFailure, errorText, refresh, type Item, type StorageKind } from './api';
+import { Speed } from './speed';
 import { makeThumb } from './thumbs';
 
 export interface Pick {
@@ -20,6 +21,9 @@ export interface Task {
   encrypt?: boolean;
   status: 'queued' | 'uploading' | 'finishing' | 'done' | 'error' | 'cancelled';
   sent: number;
+  /** Bytes per second; unknown during the first second. */
+  speed?: number;
+  meter?: Speed;
   error: string;
   abort: AbortController;
 }
@@ -46,6 +50,19 @@ export const useUploads = () =>
     (l) => (listeners.add(l), () => listeners.delete(l)),
     () => tasks,
   );
+
+/** Counts every file together, so many small files show a steady speed too. */
+let meter = new Speed(0);
+let speed: number | undefined;
+let ticker = 0;
+export const uploadSpeed = () => speed;
+
+function tick() {
+  const now = performance.now();
+  speed = meter.tick(now);
+  for (const x of tasks) if (x.status === 'uploading') x.speed = x.meter?.tick(now);
+  emit();
+}
 
 const active = (x: Task) => x.status === 'queued' || x.status === 'uploading' || x.status === 'finishing';
 export const isActive = active;
@@ -109,12 +126,23 @@ function pump() {
     if (!task) return;
     running++;
     task.status = 'uploading';
+    task.speed = undefined;
+    task.meter = new Speed(performance.now());
+    if (!ticker) {
+      meter = new Speed(performance.now());
+      speed = undefined;
+      ticker = window.setInterval(tick, 1000);
+    }
     void run(task).finally(() => {
       running--;
       emit();
       clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void refresh(), 250);
       pump();
+      if (!running) {
+        clearInterval(ticker);
+        ticker = 0;
+      }
     });
   }
 }
@@ -203,8 +231,12 @@ async function run(task: Task) {
         }
         const piece = task.file.slice(offset, offset + up.chunkSize);
         const base = offset;
+        let seen = 0;
         const r = await put(`/api/uploads/${id}?offset=${offset}`, piece, task.abort.signal, (n) => {
           task.sent = base + n;
+          task.meter?.add(n - seen);
+          meter.add(n - seen);
+          seen = n;
           emitSoon();
         });
         offset = r.received;
