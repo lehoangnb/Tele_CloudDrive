@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, HardDrive, Link2, LoaderCircle, MoreVertical, Network, Send, Star, TriangleAlert, Users } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, HardDrive, Link2, MoreVertical, Network, Send, Star, TriangleAlert, Users } from 'lucide-react';
 import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { flushSync } from 'react-dom';
 import type { Item } from './api';
@@ -8,6 +8,7 @@ import { locale, t, type Key } from './i18n';
 import { kindOf, KindIcon } from './kinds';
 import { lacksThumb, lazyThumb } from './thumbs';
 import { columnsOf, Windowed } from './Windowed';
+import { Spinner } from './ui';
 
 export type SortKey = 'name' | 'updatedAt' | 'size';
 export interface Sort {
@@ -35,7 +36,7 @@ export function StorageMark({ item }: { item: Listed }) {
       return <span className="mark is-warn" title={t('transferRetrying', { e: item.transferError })}><TriangleAlert size={14} /></span>;
     }
     const label = `${t(item.target === 'telegram' ? 'sendingToTelegram' : 'bringingBack')}${item.progress != null ? ` ${Math.round(item.progress * 100)}%` : ''}`;
-    return <span className="mark" data-tone={item.target} title={label} role="img" aria-label={label}><LoaderCircle size={14} className="spin" /></span>;
+    return <span className="mark" data-tone={item.target} title={label} role="img" aria-label={label}><Spinner size={14} /></span>;
   }
   const label = `${t('storedOn')}: ${t(item.storage)}`;
   return (

@@ -1,4 +1,4 @@
-import { LoaderCircle, X, type LucideIcon } from 'lucide-react';
+import { X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { errorText } from './api';
 import { t, type Key } from './i18n';
@@ -83,6 +83,16 @@ function Toasts() {
   );
 }
 
+/** The faint full ring keeps the outline still; an open arc alone looks off-centre as it turns. */
+export function Spinner({ size }: { size: number }) {
+  return (
+    <svg className="spin" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" opacity=".25" />
+      <path d="M12 3a9 9 0 0 1 9 9" />
+    </svg>
+  );
+}
+
 /** Shown while a file is being opened. Files kept on Telegram are fetched first, so a long wait is explained. */
 export function Opening({ over }: { over?: boolean }) {
   const [slow, setSlow] = useState(false);
@@ -93,7 +103,7 @@ export function Opening({ over }: { over?: boolean }) {
   return (
     <div className={`opening${over ? ' is-over' : ''}`} role="status">
       <div>
-        <LoaderCircle size={34} className="spin" aria-hidden="true" />
+        <Spinner size={34} />
         <p>{t('opening')}</p>
         {slow && <small>{t('openingSlow')}</small>}
       </div>
