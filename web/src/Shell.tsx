@@ -1,21 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Clock, Download, Eye, EyeOff, FilePlus2, FolderPlus, FolderUp, HardDrive, Keyboard, Languages, Link2, LogOut, Menu, Monitor, Moon, Network, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { act, api, ApiFailure, errorText, queryClient, refresh, type Drive, type Listing, type Me, type StorageKind } from './api';
-import { beginUpload, dragIds, isInternalDrag, newFolder, newTextFile } from './actions';
-import { bytes } from './format';
+import { Clock, Download, Eye, EyeOff, FilePlus2, FolderPlus, FolderUp, HardDrive, Keyboard, Languages, Link2, LogOut, Menu, Monitor, Moon, Plus, Search, Send, ShieldCheck, Star, Sun, Trash2, Upload, UserRound, Users, X, type LucideIcon } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { act, api, folderPath, listingKey, queryClient, refresh, shownDrive, type Listing, type Me, type StorageKind } from './api';
+import { beginUpload, isInternalDrag, newFolder, newTextFile } from './actions';
+import { MyDrive, NavItem } from './Drives';
 import { toggleHidden, useShowHidden } from './hidden';
 import { getLang, setLang, t, type Key } from './i18n';
 import { setTheme, useTheme, type Theme } from './theme';
 import { useInstall } from './pwa';
 import { showShortcuts, ShortcutsLayer } from './Shortcuts';
-import { attempt, IconButton, keysTaken, Logo, onBlank, openMenu, openMenuAt, Segments, toast, useSaved, type MenuEntry } from './ui';
+import { attempt, IconButton, keysTaken, Logo, onBlank, openMenu, openMenuAt, Segments, toast, type MenuEntry } from './ui';
 import { readDrop, readInput } from './uploads';
 import { UploadTray } from './UploadTray';
 
 const NAV: { to: string; key: Key; icon: LucideIcon }[] = [
-  { to: '/', key: 'myDrive', icon: HardDrive },
   { to: '/view/shared', key: 'sharedWithMe', icon: Users },
   { to: '/view/recent', key: 'recent', icon: Clock },
   { to: '/view/starred', key: 'starred', icon: Star },
@@ -32,12 +31,21 @@ export const themeMenu = (now: Theme) => THEMES.map((x) => ({ label: t(x.key), i
 
 /** The folder on screen, if the user can add things to it; otherwise their own root. */
 function useTarget(): { id: string | null; name: string } {
-  const id = /^\/folder\/([\w-]+)/.exec(useLocation().pathname)?.[1];
+  const loc = useLocation();
+  const on = shownDrive(loc);
+  const id = /^\/folder\/([\w-]+)/.exec(loc.pathname)?.[1] ?? null;
   // Only watches the listing that the page itself loads.
-  const { data } = useQuery<Listing>({ queryKey: ['nodes', id ?? ''], enabled: false });
-  if (!id || data?.role === 'viewer') return { id: null, name: t('myDrive') };
+  const { data } = useQuery<Listing>({ queryKey: listingKey(id, on), enabled: false });
+  if (!id || data?.role === 'viewer') return { id: null, name: t(on ?? 'myDrive') };
   return { id, name: data?.folder?.name ?? '…' };
 }
+
+const toTrash = (ids: string[]) =>
+  attempt(async () => {
+    await act('trash', ids);
+    toast(t('trashedN', { n: ids.length }));
+    await refresh();
+  });
 
 export function Shell({ me, appName, children }: { me: Me; appName: string; children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
@@ -46,6 +54,10 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
   const showHidden = useShowHidden();
   const target = useTarget();
   const loc = useLocation();
+  const nav = useNavigate();
+  const on = shownDrive(loc);
+  /** What is added while looking at one drive goes there, or it would not show up. */
+  const adding = useMemo(() => (on === 'local' || (on && me.telegram) ? { ...me, defaultStorage: on } : me), [me, on]);
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const destination = useRef<string | null>(null);
@@ -65,7 +77,7 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
       e.preventDefault();
       depth = 0;
       setDropping(false);
-      if (!blocked()) void readDrop(e.dataTransfer!).then((p) => beginUpload(p, target.id, me));
+      if (!blocked()) void readDrop(e.dataTransfer!).then((p) => beginUpload(p, target.id, adding));
     };
     addEventListener('dragenter', enter);
     addEventListener('dragleave', leave);
@@ -77,14 +89,14 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
       removeEventListener('dragover', over);
       removeEventListener('drop', drop);
     };
-  }, [target.id, me]);
+  }, [target.id, adding]);
 
   const pick = (input: HTMLInputElement) => {
     destination.current = target.id;
     input.click();
   };
   const onPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files?.length) void beginUpload(readInput(e.target.files), destination.current, me);
+    if (e.target.files?.length) void beginUpload(readInput(e.target.files), destination.current, adding);
     e.target.value = '';
   };
 
@@ -98,7 +110,7 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
     ...uploadItems(),
     'line',
     { label: t('newFolder'), icon: FolderPlus, keys: here ? 'N' : undefined, run: () => newFolder(target.id) },
-    { label: t('newTextFile'), icon: FilePlus2, keys: here ? 'T' : undefined, run: () => newTextFile(target.id, me) },
+    { label: t('newTextFile'), icon: FilePlus2, keys: here ? 'T' : undefined, run: () => newTextFile(target.id, adding) },
   ];
   /** Right-clicking the empty space of a folder offers what can be added to it, and whether to show hidden items. */
   const onContextMenu = (e: React.MouseEvent) => {
@@ -121,7 +133,7 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
     else if (key === 'u') run = () => pick(e.shiftKey ? folder.current! : files.current!);
     else if (e.shiftKey) return;
     else if (key === 'n') run = () => newFolder(target.id);
-    else if (key === 't') run = () => newTextFile(target.id, me);
+    else if (key === 't') run = () => newTextFile(target.id, adding);
     if (!run) return;
     e.preventDefault();
     run();
@@ -135,6 +147,7 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
   const saveTo = (kind: StorageKind) => {
     queryClient.setQueryData<Me>(['me'], { ...me, defaultStorage: kind });
     void attempt(() => api('PATCH', '/api/me', { defaultStorage: kind }));
+    if (on) void nav(folderPath(target.id, kind));
   };
 
   return (
@@ -156,7 +169,7 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
             <span>{t('saveTo')}</span>
             <Segments
               label={t('saveTo')}
-              value={me.defaultStorage}
+              value={adding.defaultStorage}
               onChange={saveTo}
               options={[
                 { id: 'local', label: t('local'), icon: HardDrive, tone: 'local' },
@@ -166,37 +179,13 @@ export function Shell({ me, appName, children }: { me: Me; appName: string; chil
           </div>
         )}
         <nav>
+          <MyDrive me={me} />
           {NAV.map((n) => (
-            <NavLink
-              key={n.to}
-              to={n.to}
-              end
-              className={({ isActive }) => (isActive || (n.to === '/' && loc.pathname.startsWith('/folder/')) ? 'is-active' : '')}
-              onDragOver={(e) => {
-                if (isInternalDrag() && (n.to === '/' || n.to === '/view/trash')) {
-                  e.preventDefault();
-                  e.currentTarget.classList.add('is-drop');
-                }
-              }}
-              onDragLeave={(e) => e.currentTarget.classList.remove('is-drop')}
-              onDrop={(e) => {
-                e.currentTarget.classList.remove('is-drop');
-                const ids = dragIds();
-                if (!ids.length) return;
-                e.preventDefault();
-                const trash = n.to !== '/';
-                void attempt(async () => {
-                  await act(trash ? 'trash' : 'move', ids, trash ? {} : { parentId: null });
-                  toast(t(trash ? 'trashedN' : 'movedN', { n: ids.length }));
-                  await refresh();
-                });
-              }}
-            >
+            <NavItem key={n.to} to={n.to} active={loc.pathname === n.to} drop={n.to === '/view/trash' ? toTrash : undefined}>
               <n.icon size={19} />{t(n.key)}
-            </NavLink>
+            </NavItem>
           ))}
         </nav>
-        <StorageGauge me={me} />
       </aside>
       <div className="scrim" onClick={() => setDrawer(false)} />
 
@@ -318,81 +307,5 @@ function UserMenu({ me }: { me: Me }) {
     >
       {me.name.trim().split(/\s+/).at(-1)![0].toUpperCase()}
     </button>
-  );
-}
-
-/** Two tanks: what sits on the server disk and what sits on Telegram. */
-function StorageGauge({ me }: { me: Me }) {
-  const { local, telegram } = me.usage;
-  const limit = me.quota || (me.disk ? local + me.disk.free : 0);
-  return (
-    <div className="gauge">
-      <div className="gauge-row" data-tone="local">
-        <span><HardDrive size={14} />{t('local')}</span>
-        <span>{limit ? t('usedOf', { used: bytes(local), total: bytes(limit) }) : bytes(local)}</span>
-      </div>
-      <Meter label={t('local')} used={local} total={limit} />
-      {(me.telegram || telegram > 0) && (
-        <div className="gauge-row" data-tone="telegram">
-          <span><Send size={14} />{t('telegram')}</span>
-          <span>{bytes(telegram)}</span>
-        </div>
-      )}
-      <Drives />
-    </div>
-  );
-}
-
-const percent = (used: number, total: number) => (total ? Math.min(100, (used / total) * 100) : 0);
-const nearlyFull = (used: number, total: number) => percent(used, total) > 90;
-
-function Meter({ label, used, total }: { label: string; used: number; total: number }) {
-  const pct = percent(used, total);
-  return (
-    <div className="meter" role="meter" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-      <i style={{ width: `${used ? Math.max(1.5, pct) : 0}%` }} data-full={nearlyFull(used, total) || undefined} />
-    </div>
-  );
-}
-
-/** The disks of connected folders. A few are shown right away; more start folded, so they do not crowd the sidebar. */
-function Drives() {
-  const { data = [] } = useQuery({
-    queryKey: ['drives'],
-    queryFn: () => api<Drive[]>('GET', '/api/drives'),
-    refetchInterval: (q) => (q.state.data?.some((d) => d.pending) ? 5000 : 60_000),
-  });
-  const [chosen, choose] = useSaved<boolean | null>('cd-drives', null);
-  // Those that do not tell their size have nothing to show here.
-  const drives = data.filter((d) => d.space || d.problem || d.pending);
-  if (!drives.length) return null;
-  const open = chosen ?? drives.length <= 3;
-  const attention = drives.some((d) => d.problem || (d.space && nearlyFull(d.space.total - d.space.free, d.space.total)));
-  return (
-    <div className="drives" data-tone="external">
-      <button className="gauge-row" aria-expanded={open} onClick={() => choose(!open)}>
-        <span><Network size={14} />{t('mounts')}</span>
-        <span>
-          {!open && attention && <i className="drives-alert" role="img" title={t('drivesAttention')} aria-label={t('drivesAttention')} />}
-          {!open && drives.length}
-          <ChevronRight size={15} />
-        </span>
-      </button>
-      {open && <ul>{drives.map((d) => <li key={d.id}><DriveRow drive={d} /></li>)}</ul>}
-    </div>
-  );
-}
-
-function DriveRow({ drive: { id, name, space, problem } }: { drive: Drive }) {
-  const used = space ? space.total - space.free : 0;
-  const title = problem ? `${name}: ${errorText(new ApiFailure(problem))}` : space ? t('driveFree', { name, n: bytes(space.free) }) : name;
-  return (
-    <Link to={`/folder/${id}`} title={title}>
-      <span className="drive-text">
-        <span className="clip">{name}</span>
-        <span data-bad={problem ? true : undefined}>{problem ? t('mountBad') : space ? t('usedOf', { used: bytes(used), total: bytes(space.total) }) : '…'}</span>
-      </span>
-      {space && <Meter label={name} used={used} total={space.total} />}
-    </Link>
   );
 }

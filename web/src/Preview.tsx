@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Download, ExternalLink, Pencil, Save, Share2, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { errorText, refresh, startDownload } from './api';
+import { errorText, refresh, shownDrive, startDownload } from './api';
 import { Archive } from './Archive';
 import { saveText, storageOf } from './actions';
 import { rawKind } from './decode';
@@ -162,7 +162,9 @@ function TextBody({ item, url, editable, setDirty, onFail }: { item: Listed; url
   const save = async () => {
     setBusy(true);
     try {
-      await saveText(item.name, draft!, { parentId: null, replaceId: item.id, storage: storageOf(item) ?? 'local' });
+      // An empty file is not kept anywhere yet, so its first text goes to the drive on screen.
+      const storage = (!item.size && shownDrive(location)) || (storageOf(item) ?? 'local');
+      await saveText(item.name, draft!, { parentId: null, replaceId: item.id, storage });
       setText(draft);
       setDraft(null);
       setDirty(false);

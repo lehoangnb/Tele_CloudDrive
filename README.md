@@ -81,6 +81,7 @@ Tệp nằm trên ổ đĩa máy chủ, hoặc được mã hoá rồi gửi lê
 - **Xem danh sách tệp trong tệp nén** mà không cần giải nén: `.zip`, `.rar`, `.7z`, `.tar`, `.tar.gz`, `.tar.zst`. Chưa hỗ trợ `.xz`, `.bz2` và `.iso`.
 - **Chia sẻ** với người dùng khác (xem / chỉnh sửa) hoặc bằng link công khai có mật khẩu, ngày hết hạn, giới hạn lượt tải.
 - **Phím tắt** cho hầu hết thao tác: nhấn `?` để xem danh sách. `Delete` bỏ vào thùng rác, `Shift+Delete` (hoặc giữ Shift khi bấm nút xoá) xoá vĩnh viễn sau khi hỏi lại; chỉ chủ sở hữu mới xoá vĩnh viễn được.
+- **Các ổ nằm dưới Kho của tôi**: máy chủ, Telegram và từng thư mục ngoài, kèm dung lượng. Bấm vào ổ nào chỉ thấy những gì nằm ở đó và tệp mới cũng lưu vào đó; kéo tệp thả vào ổ khác để chuyển.
 - **Telegram làm nơi lưu trữ**: chọn cho từng tệp, thư mục hoặc mặc định; chuyển qua lại với máy chủ bất cứ lúc nào.
 - **Thư mục ngoài**: dùng thư mục có sẵn trên máy khác hoặc ngay trên máy chủ qua SSH hay Samba; tệp giữ nguyên chỗ, không mã hoá, không đổi quyền.
 - **Quản trị**: người dùng, dung lượng từng người, hàng đợi chuyển tệp, cài đặt chung, sao lưu và khôi phục.
@@ -175,7 +176,7 @@ Muốn dùng thư mục đã có dữ liệu thì **không** đặt nó làm nơ
 Thư mục hiện trong kho của quản trị viên đã thêm nó, chia sẻ cho người khác như thư mục thường. Vài điều nên biết:
 
 - **Quyền**: mọi thao tác dùng quyền của tài khoản bạn nhập. Sửa hay ghi đè tệp giữ nguyên chủ sở hữu và quyền; tệp mới thuộc về tài khoản đó.
-- **Dung lượng** ổ đĩa của máy kia hiện ở thanh bên của quản trị viên đã thêm thư mục, nếu máy đó cho biết (Samba và OpenSSH đều có).
+- **Dung lượng** ổ đĩa của máy kia hiện dưới **Kho của tôi** ở thanh bên của quản trị viên đã thêm thư mục, nếu máy đó cho biết (Samba và OpenSSH đều có).
 - **Thay đổi từ bên ngoài** hiện ra khi mở thư mục. Tìm kiếm và dung lượng được cập nhật thêm mỗi 12 giờ.
 - **Thùng rác** là thư mục ẩn `.clouddrive-trash` nằm ngay trong thư mục đó. Xoá vĩnh viễn hoặc hết hạn thì tệp mới mất thật.
 - **Phiên bản cũ** và ảnh thu nhỏ nằm trên máy chủ CloudDrive; phiên bản cũ có tính vào dung lượng, bản thân tệp ngoài thì không.

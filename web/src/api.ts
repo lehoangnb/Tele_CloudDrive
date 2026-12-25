@@ -167,6 +167,17 @@ export const queryClient = new QueryClient({
 /** Refreshes everything the user can see after a change. */
 export const refresh = () => queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'status' });
 
+/** The place that "My drive" is narrowed down to, if any. */
+export function shownDrive({ pathname, search }: { pathname: string; search: string }): StorageKind | null {
+  const on = pathname === '/' || pathname.startsWith('/folder/') ? new URLSearchParams(search).get('on') : null;
+  return on === 'local' || on === 'telegram' ? on : null;
+}
+
+export const folderPath = (id: string | null, on: StorageKind | null = null) => `${id ? `/folder/${id}` : '/'}${on ? `?on=${on}` : ''}`;
+
+/** The key under which a folder's listing is kept. */
+export const listingKey = (id: string | null, on: StorageKind | null = null) => ['nodes', id ?? '', ...(on ? [on] : [])];
+
 export const fileUrl = (id: string, download = false) => `/api/files/${id}${download ? '?dl=1' : ''}`;
 
 export function startDownload(url: string) {

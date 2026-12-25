@@ -26,6 +26,7 @@ Files live on the server's disk, or are encrypted and stored on Telegram.
 
 ## Highlights
 
+- **Drives under My drive.** The server, Telegram and each external folder are listed with the space they use. Open one to see only what is kept there; new files go there too. Drag files onto another drive to move them.
 - **Telegram as a second disk.** Files are split into 19 MB pieces and sent to a private channel through your own bot, or sent whole up to 2000 MB with MTProto turned on. Large files pass straight through without touching the server's disk, so they can be bigger than the disk itself.
 - **Encryption is your choice.** AES-256-GCM is the default, with keys kept only on your server. To open files right inside Telegram, choose *Do not encrypt* when uploading.
 - **Use folders you already have** on a NAS or another machine over SSH or Samba. Files stay in place with their owner and permissions.
@@ -152,7 +153,7 @@ To use a folder that already holds files, do **not** make it CloudDrive's data f
 It appears in the drive of the admin who added it and can be shared like any folder. Files stay where they are, unencrypted.
 
 - **Permissions:** everything happens with the rights of the account you enter. Editing or replacing a file keeps its owner and mode; new files belong to that account.
-- **Disk space** of the other machine is shown in the sidebar of the admin who added the folder, if that machine reports it (Samba and OpenSSH do).
+- **Disk space** of the other machine is shown under **My drive** in the sidebar of the admin who added the folder, if that machine reports it (Samba and OpenSSH do).
 - **Changes made elsewhere** show up when a folder is opened. Search and folder sizes are also updated every 12 hours.
 - **Trash** is a hidden folder, `.clouddrive-trash`, inside the external folder. Files are really deleted when the trash is emptied or expires.
 - **Earlier versions** and thumbnails are kept on the CloudDrive server. Versions count towards the quota; the external files do not.

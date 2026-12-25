@@ -78,6 +78,7 @@ const S = {
   usedOf: ['{used} / {total}', '{used} of {total}'],
   freeOnDisk: ['Đĩa còn trống {n}', '{n} free on disk'],
   driveFree: ['{name}: còn trống {n}', '{name}: {n} free'],
+  drives: ['Các ổ lưu trữ', 'Drives'],
   drivesAttention: ['Có ổ gần đầy hoặc đang lỗi', 'A disk is almost full or has a problem'],
   sendingToTelegram: ['Đang chuyển lên Telegram', 'Moving to Telegram'],
   bringingBack: ['Đang chuyển về máy chủ', 'Moving to the server'],
@@ -175,6 +176,7 @@ const S = {
   keysNote: ['Giữ Shift khi bấm nút hoặc mục “Bỏ vào thùng rác” cũng xoá vĩnh viễn.', 'Holding Shift while choosing “Move to trash” also deletes forever.'],
 
   emptyDrive: ['Kho đang trống', 'Nothing here yet'],
+  emptyOn: ['Chưa có gì trên {name} ở đây', 'Nothing on {name} here yet'],
   emptyDriveText: ['Kéo tệp hoặc cả thư mục thả vào đây để bắt đầu.', 'Drag files or whole folders here to get started.'],
   emptyShared: ['Chưa ai chia sẻ gì với bạn', 'Nobody has shared anything with you yet'],
   emptySharedText: ['Tệp và thư mục người khác chia sẻ sẽ nằm ở đây.', 'Files and folders others share with you appear here.'],

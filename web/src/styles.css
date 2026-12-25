@@ -177,31 +177,27 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .side nav a.is-active { background: var(--side-hover); color: #fff; }
 .side nav a.is-active svg { color: var(--brand); }
 .side nav a.is-drop { outline: 2px dashed var(--brand); outline-offset: -2px; color: #fff; }
-.gauge { margin-top: auto; padding: 14px 6px 2px; border-top: 1px solid var(--side-line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 12.5px; }
-.gauge-row { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
-.gauge-row span:first-child { display: inline-flex; align-items: center; gap: 7px; color: #fff; font-weight: 500; }
-.gauge-row[data-tone='local'] svg { color: #46c79b; }
-.gauge-row[data-tone='telegram'] svg { color: #58b2ec; }
-.gauge .meter { background: var(--side-line); }
-.gauge .meter i { background: #46c79b; }
-.gauge .meter i[data-full] { background: #ff8080; }
-.drives button { width: 100%; min-height: 28px; align-items: center; border-radius: 6px; }
-.drives button:hover { color: #fff; }
-.drives button > span:last-child { display: inline-flex; align-items: center; gap: 6px; }
-.drives button > span:first-child svg { color: #e0a35c; }
-.drives button > span:last-child svg { transition: rotate .15s; }
-.drives [aria-expanded='true'] > span:last-child svg { rotate: 90deg; }
-.drives-alert { width: 8px; height: 8px; border-radius: 50%; background: #ff8080; }
-/* About five fit; the rest scroll, so the menu above stays in reach. */
-.drives ul { max-height: 206px; margin: 2px -6px 0; padding: 0; list-style: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--side-line) transparent; }
-.drives a { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 6px; border-radius: 6px; }
-.drives a:hover { background: var(--side-hover); color: #fff; }
-.drives a:focus-visible { outline-offset: -2px; }
-.drives .meter { height: 5px; }
-.gauge .drives .meter i:not([data-full]) { background: #e0a35c; }
-.drive-text { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
-.drive-text > :last-child { flex: none; }
-.drive-text [data-bad] { color: #ff8080; }
+.my-drive { position: relative; }
+.drives-fold { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 33px; height: 33px; border-radius: 7px; }
+.drives-fold:hover { background: var(--side-line); color: #fff; }
+.drives-fold svg { transition: rotate .15s; }
+.drives-fold[aria-expanded='false'] svg { rotate: -90deg; }
+.drives-fold i { width: 8px; height: 8px; border-radius: 50%; background: #ff8080; }
+.drives { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 2px 0 6px 20px; padding-left: 6px; border-left: 1px solid var(--side-line); }
+.side .drives a { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 5px 9px; min-height: 36px; padding: 7px 9px; font-size: 14px; }
+.side .drives svg { color: var(--tone); }
+/* Next to a long name there is no room for the space, so it goes below. */
+.drive-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; }
+.drive-text .clip { flex: 1 1 auto; max-width: 100%; }
+.drives small { color: inherit; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.drives [data-bad] { color: #ff8080; }
+.drives .meter { grid-column: 1 / -1; height: 5px; background: var(--side-line); }
+.drives .meter i { background: var(--tone); }
+.drives .meter i[data-full] { background: #ff8080; }
+/* The sidebar is dark in both themes. */
+.drives [data-tone='local'] { --tone: #46c79b; }
+.drives [data-tone='telegram'] { --tone: #58b2ec; }
+.drives [data-tone='external'] { --tone: #e0a35c; }
 .scrim { display: none; }
 
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

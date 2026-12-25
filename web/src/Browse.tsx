@@ -2,8 +2,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowUpDown, ChevronRight, Clock, Copy, Download, Eye, EyeOff, FolderInput, FolderOpen, HardDrive, Info, LayoutGrid, List, LogOut, MoreVertical, PanelRight, Pencil, RotateCcw, Search, Send, Share2, Star, StarOff, Trash2, Upload, Users, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { act, api, ApiFailure, downloadItems, errorText, refresh, type Item, type Listing, type Me } from './api';
-import { changeStorage, clipboardFull, dragIds, inBackground, isInternalDrag, moveInto, pasteInto, renameItem, setDrag, starItems, toClipboard, trashItems, uploadVersion } from './actions';
+import { act, api, ApiFailure, downloadItems, errorText, folderPath, listingKey, refresh, shownDrive, type Item, type Listing, type Me } from './api';
+import { changeStorage, clipboardFits, clipboardFull, dragIds, inBackground, isInternalDrag, moveInto, pasteInto, renameItem, setDrag, starItems, toClipboard, trashItems, uploadVersion } from './actions';
 import { DetailsPanel } from './DetailsPanel';
 import { isHidden, toggleHidden, useShowHidden } from './hidden';
 import { t, type Key } from './i18n';
@@ -21,32 +21,34 @@ const pollWhileMoving = (items?: Item[]) => (items?.some((i) => i.target) ? Math
 
 export function Browse({ me }: { me: Me }) {
   const { id = '' } = useParams();
+  const on = shownDrive(useLocation());
   const q = useQuery({
-    queryKey: ['nodes', id],
-    queryFn: () => api<Listing>('GET', `/api/nodes${id ? `?parent=${id}` : ''}`),
+    queryKey: listingKey(id, on),
+    queryFn: () => api<Listing>('GET', `/api/nodes?${new URLSearchParams({ ...(id && { parent: id }), ...(on && { on }) })}`),
     refetchInterval: (query) => pollWhileMoving(query.state.data?.items),
   });
   const shared = !!q.data && q.data.role !== 'owner';
   const crumbs = q.data?.crumbs ?? [];
   const canAdd = q.data?.role !== 'viewer';
-  const top = shared ? '/view/shared' : '/';
+  const top = shared ? '/view/shared' : folderPath(null, on);
   return (
     <Explorer
-      key={id}
+      key={`${id} ${on}`}
       me={me}
       query={q}
       items={q.data?.items}
       folder={q.data && canAdd ? id || null : undefined}
-      up={!id ? undefined : crumbs.length > 1 ? `/folder/${crumbs.at(-2)!.id}` : top}
+      up={!id ? undefined : crumbs.length > 1 ? folderPath(crumbs.at(-2)!.id, on) : top}
       title={
         <nav className="crumbs" aria-label={t('location')}>
-          <Crumb to={top} drop={shared ? undefined : null} last={!crumbs.length}>{t(shared ? 'sharedWithMe' : 'myDrive')}</Crumb>
+          <Crumb to={shared ? top : '/'} drop={shared ? undefined : null} last={!crumbs.length && !on}>{t(shared ? 'sharedWithMe' : 'myDrive')}</Crumb>
+          {on && !shared && <Crumb to={top} drop={null} last={!crumbs.length}>{t(on)}</Crumb>}
           {crumbs.map((c, i) => (
-            <Crumb key={c.id} to={`/folder/${c.id}`} drop={canAdd ? c.id : undefined} last={i === crumbs.length - 1}>{c.name}</Crumb>
+            <Crumb key={c.id} to={folderPath(c.id, on)} drop={canAdd ? c.id : undefined} last={i === crumbs.length - 1}>{c.name}</Crumb>
           ))}
         </nav>
       }
-      empty={canAdd ? <Empty icon={Upload} title={t('emptyDrive')} text={t('emptyDriveText')} /> : <Empty icon={FolderOpen} title={t('emptyReadOnly')} />}
+      empty={canAdd ? <Empty icon={Upload} title={on ? t('emptyOn', { name: t(on) }) : t('emptyDrive')} text={t('emptyDriveText')} /> : <Empty icon={FolderOpen} title={t('emptyReadOnly')} />}
     />
   );
 }
@@ -222,7 +224,7 @@ function Explorer(p: ExplorerProps) {
 
   const open = (item: Item) => {
     if (trash) return;
-    if (item.type === 'folder') void nav(`/folder/${item.id}`);
+    if (item.type === 'folder') void nav(folderPath(item.id, shownDrive(loc)));
     else setPreview(item.id);
   };
 
@@ -273,8 +275,8 @@ function Explorer(p: ExplorerProps) {
     if (one?.type === 'file' && editable) out.push({ label: t('uploadVersion'), icon: Upload, run: () => uploadVersion(one, me) });
     if (owned && me.telegram && !list.some((i) => i.external)) {
       const at = (kind: string) => list.every((i) => i.type === 'file' && (i.target ?? i.storage) === kind);
-      if (!at('telegram')) out.push({ label: t('moveToTelegram'), icon: Send, run: () => void changeStorage(list, 'telegram') });
-      if (!at('local')) out.push({ label: t('moveToLocal'), icon: HardDrive, run: () => void changeStorage(list, 'local') });
+      if (!at('telegram')) out.push({ label: t('moveToTelegram'), icon: Send, run: () => void changeStorage(list.map((i) => i.id), 'telegram') });
+      if (!at('local')) out.push({ label: t('moveToLocal'), icon: HardDrive, run: () => void changeStorage(list.map((i) => i.id), 'local') });
     }
     if (one) out.push({ label: t('details'), icon: Info, keys: 'I', run: () => (setSelected(new Set([one.id])), setDetails(true)) });
     out.push('line');
@@ -305,6 +307,13 @@ function Explorer(p: ExplorerProps) {
     else openMenuAt(at.x, at.y, menuFor(list));
   };
 
+  const paste = async () => {
+    if (p.folder === undefined) return toast(t('pasteNowhere'), { error: true });
+    const fits = clipboardFits(shownDrive(loc));
+    await pasteInto(p.folder);
+    if (!fits) void nav(folderPath(p.folder));
+  };
+
   // Keyboard shortcuts act on the selection, or else on the item that has the focus.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
@@ -323,7 +332,7 @@ function Explorer(p: ExplorerProps) {
       else if (trash || getSelection()?.toString()) return;
       else if (key === 'c' && list.length) run(() => toClipboard(list, 'copy'));
       else if (key === 'x' && list.length && movable(list)) run(() => toClipboard(list, 'move'));
-      else if (key === 'v' && clipboardFull()) run(() => (p.folder === undefined ? toast(t('pasteNowhere'), { error: true }) : pasteInto(p.folder)));
+      else if (key === 'v' && clipboardFull()) run(paste);
     } else if (e.altKey) {
       if (e.key === 'ArrowUp' && p.up) run(() => nav(p.up!));
     } else if (e.key === 'Escape') setSelected(new Set());

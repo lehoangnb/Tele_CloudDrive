@@ -1,4 +1,4 @@
-import { act, api, queryClient, refresh, type Item, type Listing, type Me } from './api';
+import { act, api, listingKey, queryClient, refresh, shownDrive, type Item, type Listing, type Me, type StorageKind } from './api';
 import { t } from './i18n';
 import { attempt, choose, promptFor, toast } from './ui';
 import { addUploads, type Pick } from './uploads';
@@ -55,7 +55,7 @@ export async function beginUpload(picks: Pick[], parentId: string | null, me: Me
     if (!picks.length) return;
     let encrypt: boolean | undefined;
     // Files for folders on other machines never go to Telegram.
-    const away = queryClient.getQueryData<Listing>(['nodes', parentId ?? ''])?.folder?.external;
+    const away = queryClient.getQueryData<Listing>(listingKey(parentId))?.folder?.external;
     if (me.telegram && me.defaultStorage === 'telegram' && !away) {
       const answer = await askEncrypt(picks.length, me);
       if (answer === null) return;
@@ -96,11 +96,13 @@ export async function saveText(name: string, text: string, o: { parentId: string
 
 // ---- cut, copy and paste ----
 
-let clipboard: { ids: string[]; action: 'move' | 'copy' } | null = null;
+let clipboard: { ids: string[]; action: 'move' | 'copy'; from: StorageKind | null } | null = null;
 export const clipboardFull = () => !!clipboard;
+/** Pasting does not change where files are kept, so what comes from another drive would not show up in this one. */
+export const clipboardFits = (on: StorageKind | null) => !on || clipboard?.from === on;
 
 export function toClipboard(items: Item[], action: 'move' | 'copy') {
-  clipboard = { ids: items.map((i) => i.id), action };
+  clipboard = { ids: items.map((i) => i.id), action, from: shownDrive(location) };
   toast(t(action === 'move' ? 'cutN' : 'copyReadyN', { n: items.length }));
 }
 
@@ -179,9 +181,9 @@ export const moveInto = (ids: string[], parentId: string | null) =>
     await refresh();
   });
 
-export const changeStorage = (items: Item[], storage: 'local' | 'telegram') =>
+export const changeStorage = (ids: string[], storage: StorageKind) =>
   attempt(async () => {
-    const { changed } = await act('storage', items.map((i) => i.id), { storage });
+    const { changed } = await act('storage', ids, { storage });
     toast(changed ? t('storageQueued', { n: changed }) : t('storageNothing'));
     await refresh();
   });

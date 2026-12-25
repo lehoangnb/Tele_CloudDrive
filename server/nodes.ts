@@ -166,15 +166,18 @@ export class Nodes {
     return this.dto(this.select(user.id, 'n.id=?2', [id])[0], this.roleOf(user.id, node)!);
   }
 
-  list(user: User, parentId: string | null) {
+  /** With `on`, the user's own items are only those kept there. */
+  async list(user: User, parentId: string | null, on: 'local' | 'telegram' | null = null) {
+    const away = on && (await this.keptElsewhere(user.id, parentId, on));
+    const here = (r: JoinedRow) => !away || r.owner_id !== user.id || (!r.mount_id && !away.has(r.id));
     if (parentId === null) {
-      const rows = this.select(user.id, 'n.owner_id=?1 AND n.parent_id IS NULL AND n.trashed_at IS NULL', []);
+      const rows = this.select(user.id, 'n.owner_id=?1 AND n.parent_id IS NULL AND n.trashed_at IS NULL', []).filter(here);
       return { folder: null, crumbs: [], role: 'owner' as Role, items: rows.map((r) => this.dto(r, 'owner')) };
     }
     const folder = this.need(user, parentId);
     if (folder.type !== 'folder') throw badRequest('not_a_folder');
     const role = this.roleOf(user.id, folder)!;
-    const rows = this.select(user.id, 'n.parent_id=?2 AND n.trashed_at IS NULL', [parentId]);
+    const rows = this.select(user.id, 'n.parent_id=?2 AND n.trashed_at IS NULL', [parentId]).filter(here);
     return {
       folder: this.one(user, parentId),
       crumbs: this.crumbs(user, folder),
@@ -182,6 +185,22 @@ export class Nodes {
       // An item inside may be shared separately with more rights than its folder.
       items: rows.map((r) => this.dto(r, role === 'viewer' ? this.roleOf(user.id, r)! : role)),
     };
+  }
+
+  /** Files in a folder that are not kept on `on`, and folders in it with files of which none are. What is empty takes no space anywhere. */
+  private async keptElsewhere(ownerId: string, parentId: string | null, on: 'local' | 'telegram') {
+    const rows = await this.ctx.db.slow<{ id: string }>(
+      // Looks for nothing inside files, and leaves out folders on other machines, which may hold millions of them.
+      `WITH RECURSIVE sub(top, id, type, blob_id) AS (
+         SELECT id, id, type, blob_id FROM nodes
+          WHERE owner_id=?1 AND ${parentId === null ? 'parent_id IS NULL AND ?2 IS NULL' : 'parent_id=?2'} AND trashed_at IS NULL AND mount_id IS NULL
+         UNION ALL SELECT sub.top, n.id, n.type, n.blob_id FROM nodes n JOIN sub ON n.parent_id=sub.id AND sub.type<>'file'
+          WHERE n.trashed_at IS NULL AND n.mount_id IS NULL)
+       SELECT sub.top id FROM sub JOIN blobs b ON b.id=sub.blob_id WHERE b.size>0
+       GROUP BY sub.top HAVING SUM(COALESCE(b.target,b.storage)=?3)=0`,
+      ownerId, parentId, on,
+    );
+    return new Set(rows.map((r) => r.id));
   }
 
   private crumbs(user: User, node: NodeRow) {

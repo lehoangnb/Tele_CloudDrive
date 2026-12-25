@@ -305,11 +305,11 @@ export async function buildApp(config: Config): Promise<{ app: FastifyInstance; 
     api.get('/api/drives', async (req) => external.drives(req.user));
 
     // browsing
-    api.get<Q<'parent'>>('/api/nodes', async (req) => {
+    api.get<Q<'parent' | 'on'>>('/api/nodes', async (req) => {
       const id = req.query.parent || null;
       if (id) nodes.need(req.user, id);
       await external.refresh(id);
-      return nodes.list(req.user, id);
+      return nodes.list(req.user, id, req.query.on ? storageKind(req.query.on) : null);
     });
     api.get<P<'view'>>('/api/view/:view', async (req) => nodes.view(req.user, req.params.view));
     api.get<Q<'q' | 'type'>>('/api/search', async (req) => nodes.search(req.user, (req.query.q || '').slice(0, 200), req.query.type || ''));

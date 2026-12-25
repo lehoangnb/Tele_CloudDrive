@@ -282,3 +282,38 @@ test('leaving a file stops the piece on its way', async () => {
   state.fileMs = 0;
   assert.deepEqual((await t.admin.content(f.id)).rawPayload, data);
 });
+
+test('each drive lists only what is kept there', async () => {
+  const folder = async (name: string, parentId: string | null = null): Promise<string> => (await t.admin.ok('POST', '/api/folders', { name, parentId })).id;
+  const top = await folder('drives');
+  const deep = await folder('mixed', top);
+  const inner = await folder('inner', deep);
+  const onServer = await folder('only-server', top);
+  await folder('no-files', top);
+  await t.admin.upload('here.txt', Buffer.from('here'), { parentId: top });
+  await t.admin.upload('empty.txt', Buffer.alloc(0), { parentId: top });
+  await t.admin.upload('there.txt', Buffer.from('there'), { parentId: top, storage: 'telegram' });
+  await t.admin.upload('deep-here.txt', Buffer.from('here'), { parentId: deep });
+  await t.admin.upload('deep-there.txt', Buffer.from('there'), { parentId: inner, storage: 'telegram' });
+  const moving = await t.admin.upload('moving.txt', Buffer.from('here'), { parentId: onServer });
+  const names = async (on: string, parent = top, who = t.admin) =>
+    (await who.ok('GET', `/api/nodes?${new URLSearchParams({ ...(parent && { parent }), ...(on && { on }) })}`)).items.map((i: { name: string }) => i.name).sort();
+
+  assert.deepEqual(await names('local'), ['empty.txt', 'here.txt', 'mixed', 'no-files', 'only-server']);
+  assert.deepEqual(await names('telegram'), ['empty.txt', 'mixed', 'no-files', 'there.txt']);
+  assert.deepEqual(await names('local', deep), ['deep-here.txt']);
+  assert.deepEqual(await names('telegram', deep), ['inner']);
+  assert.equal((await names('')).length, 7 - 1);
+  assert.ok((await names('telegram', '')).includes('drives'));
+
+  // Files count as being where they are going, just as in the space shown for each drive.
+  await t.admin.ok('POST', '/api/actions/storage', { ids: [moving.id], storage: 'telegram' });
+  assert.ok(!(await names('local')).includes('only-server'));
+  assert.ok((await names('telegram')).includes('only-server'));
+  await t.admin.fails('bad_request', 'GET', '/api/nodes?on=moon');
+
+  // Drives are those of the owner, so shared folders stay whole.
+  const bob = await t.user('drivebob');
+  await t.admin.ok('PUT', `/api/nodes/${top}/shares/${bob.id}`, { role: 'viewer' });
+  assert.equal((await names('local', top, bob)).length, 6);
+});
